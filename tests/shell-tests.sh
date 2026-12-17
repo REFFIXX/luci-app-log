@@ -307,6 +307,32 @@ check "source sort orders by address" has "$Q/sortsrc.json" '203.0.113.10'
 run_query --sort port --order desc --limit 1 > "$Q/sortport.json" 2>/dev/null
 check "port sort puts the highest port first" has "$Q/sortport.json" "25125"
 
+# 3,000 unique lines, then the newest line again. The ring repeats the tail of
+# the daily files; once the window is full the newest line must still collapse.
+awk 'BEGIN { for (i = 1; i <= 3001; i++)
+  printf "Oct 31 06:00:01 2026 router kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=%d SYN\n", i
+}' > "$Q/dedupe.ring"
+tail -n 1 "$Q/dedupe.ring" >> "$Q/dedupe.ring"
+LOG_VIEWER_RING="$Q/dedupe.ring" run_query --limit 1 > "$Q/dedupe.json" 2>/dev/null
+check "dedupe json is valid" json_ok "$Q/dedupe.json"
+check "a repeated newest line is counted once past the dedupe window" has "$Q/dedupe.json" '"total":3001'
+
+# Older than the sort window, then one newer event on a higher port. Sorting
+# must keep that newest window, not the first 2,000 lines of the file.
+awk 'BEGIN {
+  for (i = 1; i <= 2000; i++)
+    printf "Oct 31 06:00:01 2026 router kernel: INFRA_PORT_BLOCK: IN=wan SRC=198.51.100.1 DST=192.0.2.1 PROTO=TCP DPT=1 SYN id=%d\n", i
+  printf "Oct 31 06:00:02 2026 router kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.50 DST=192.0.2.1 PROTO=TCP DPT=9 SYN NEWEST\n"
+}' > "$Q/newest.ring"
+LOG_VIEWER_RING="$Q/newest.ring" run_query --sort port --order desc --limit 1 > "$Q/newest-port.json" 2>/dev/null
+check "newest-window port sort is valid JSON" json_ok "$Q/newest-port.json"
+check "port sort keeps the newest window" has "$Q/newest-port.json" "DPT=9"
+check "port sort still counts every match" has "$Q/newest-port.json" '"total":2001'
+check "port sort says the window was partial" has "$Q/newest-port.json" '"partial":true'
+LOG_VIEWER_RING="$Q/newest.ring" run_query --sort source --order desc --limit 1 > "$Q/newest-source.json" 2>/dev/null
+check "source sort keeps the newest address" has "$Q/newest-source.json" "203.0.113.50"
+export LOG_VIEWER_RING="$Q/ring"
+
 check "queries leave no temporary directory behind" equals "$(find "$Q" -maxdepth 1 -name 'log-viewer-query.*' | wc -l | tr -d ' ')" "0"
 
 # ----------------------------------------------------------------- geoip ---

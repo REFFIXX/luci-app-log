@@ -218,6 +218,49 @@ test('server history, sorting, chips and the source drawer are wired', () => {
   assert.match(source, /formatBytes/);
 });
 
+test('public IPv6 is enriched and non-global addresses are not', () => {
+  const isPublic = extract('isPublic');
+  assert.equal(isPublic('203.0.113.8'), true);
+  assert.equal(isPublic('192.168.1.1'), false);
+  assert.equal(isPublic('10.1.1.1'), false);
+  assert.equal(isPublic('100.64.0.1'), false);
+  assert.equal(isPublic('2001:4860:4860::8888'), true);
+  assert.equal(isPublic('fe80::1'), false);
+  assert.equal(isPublic('fe80::1%wan'), false);
+  assert.equal(isPublic('fd12:3456::1'), false);
+  assert.equal(isPublic('::1'), false);
+  assert.equal(isPublic('ff02::1'), false);
+  assert.equal(isPublic('::ffff:8.8.8.8'), true);
+  assert.equal(isPublic('::ffff:192.168.1.1'), false);
+});
+
+test('router history can filter probes and ICMP', () => {
+  const history = source.slice(
+    source.indexOf('openServerHistory: async function'),
+    source.indexOf('openTrafficSettings: async function')
+  );
+  assert.match(history, /value: 'probe'/);
+  assert.match(history, /value: 'icmp'/);
+  const chips = source.slice(source.indexOf('renderChips: function'), source.indexOf('render: function'));
+  assert.match(chips, /verdicts\.get\('Probe'\)/);
+});
+
+test('font weights are values a browser will keep', () => {
+  const weights = [...css.matchAll(/font-weight:\s*(\d+)/g)].map(match => Number(match[1]));
+  assert.ok(weights.length > 5);
+  weights.forEach(weight => {
+    assert.equal(weight % 100, 0, 'font-weight ' + weight + ' is dropped by the browser');
+    assert.ok(weight >= 100 && weight <= 900);
+  });
+});
+
+test('history controls match the seven filters and phone cards keep long addresses inside the row', () => {
+  assert.match(css, /\.fw-history-controls \{[^}]*repeat\(6, minmax\(0, 1fr\)\)/);
+  const narrow = css.slice(css.indexOf('@media (max-width: 760px)'));
+  assert.match(narrow, /overflow-x:\s*auto/);
+  assert.doesNotMatch(narrow, /td:nth-child\(3\) \{ white-space: normal/);
+});
+
 test('known ports are shown by default and other-port sampling is opt-in', () => {
   assert.match(source, /kindFilter: 'known'/);
   assert.match(source, /Known ports only/);

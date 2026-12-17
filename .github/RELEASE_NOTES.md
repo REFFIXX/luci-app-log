@@ -1,18 +1,16 @@
-# luci-app-log v4.0.5
+# luci-app-log v5.0.0
 
-OpenWrt 25.12 patch release. The package name remains `luci-app-log-viewer`.
+OpenWrt 25.12 release. The package name remains `luci-app-log-viewer`.
 
 ## What changed
 
-Destination IP addresses no longer break across lines. The 4.0.0 theme rewrite
-dropped the `nowrap` rules for the destination column, so `overflow-wrap`
-split `5.103.97.94` into `5.103.97.9` and a lonely `4`.
+Router history stays accurate once it grows, and global IPv6 addresses get the same local GeoIP treatment as IPv4.
 
-- Destination addresses, source addresses, ports and timestamps stay on one
-  line.
-- The mobile card layout no longer re-enables wrapping for the destination.
-- A regression test covers the rules; the table was rendered and checked before
-  this release.
+- A repeated firewall line is counted once, including the overlap between the daily files and the memory ring after 3,000 unique lines.
+- Sorting stored events by source or port uses the most recent 2,000 matches. The page already described that window; the query was keeping the oldest 2,000.
+- Router history can filter probes and ICMP.
+- Global IPv6 sources are enriched from the local GeoLite2 databases. Link-local and unique-local addresses are still skipped.
+- The known-port count includes probes. Long addresses scroll inside the phone card. Font weights are values a browser will actually apply.
 
 ## Upgrading
 
@@ -20,8 +18,7 @@ split `5.103.97.94` into `5.103.97.9` and a lonely `4`.
 uclient-fetch -qO- https://raw.githubusercontent.com/softstaticx/luci-app-log/main/install-online.sh | sh
 ```
 
-Then **hard-refresh the page** (Ctrl+F5 / Cmd+Shift+R) so the browser picks up
-the new `firewall.css`.
+Then **hard-refresh the page** (Ctrl+F5 / Cmd+Shift+R) so the browser picks up the new script and stylesheet.
 
 No configuration changes. Settings, ports, WAN zone and history are preserved.
 

@@ -154,13 +154,17 @@ function wanted(line,   k, s) {
 }
 # Bounded de-duplication: the ring repeats the tail of the daily files, but the
 # history can be megabytes, so only the most recent window is remembered.
-function accept(line,   key) {
+# Evict the slot that is about to be overwritten. Deleting after the write
+# forgets the line just accepted, so the ring's copy of that line is counted
+# again once the history is longer than the window.
+function accept(line,   key, idx) {
   key = line
   if (key in seen) return 0
+  idx = slot % dedupe
+  if (slot >= dedupe) delete seen[ringkey[idx]]
   seen[key] = 1
+  ringkey[idx] = key
   slot++
-  ringkey[slot % dedupe] = key
-  if (slot > dedupe) delete seen[ringkey[slot % dedupe]]
   return 1
 }
 AWK
@@ -198,22 +202,32 @@ AWK
     -v source="$SOURCE" -v sort="$SORTBY" \
     -v dedupe="$DEDUPE"
 else
-  # Sort by source or port: a bounded set is written with a sort key, sorted
-  # with the C locale, then paged. Anything beyond SORT_MAX is reported.
+  # Sort by source or port: the most recent SORT_MAX matches are written
+  # with a sort key, sorted with the C locale, then paged. Anything beyond
+  # SORT_MAX is reported. The stream is oldest-first, so the bound is a ring;
+  # keeping the first SORT_MAX lines would drop the events just collected.
   cat > "$workdir/key.awk" <<'AWK'
-BEGIN { total = 0; slot = 0; emitted = 0 }
+BEGIN { total = 0; slot = 0; n = 0 }
 {
   if (!accept($0)) next
   if (!wanted($0)) next
   total++
-  if (emitted < sortmax) {
-    if (sort == "source") key = value($0, "SRC")
-    else key = sprintf("%05d", value($0, "DPT") + 0)
-    printf "%s\t%s\n", key, $0
-    emitted++
+  idx = n % sortmax
+  if (sort == "source") keys[idx] = value($0, "SRC")
+  else keys[idx] = sprintf("%05d", value($0, "DPT") + 0)
+  lines[idx] = $0
+  n++
+}
+END {
+  print total > totalfile
+  close(totalfile)
+  kept = (n < sortmax) ? n : sortmax
+  start = (n < sortmax) ? 0 : (n % sortmax)
+  for (i = 0; i < kept; i++) {
+    j = (start + i) % sortmax
+    printf "%s\t%s\n", keys[j], lines[j]
   }
 }
-END { printf "%d\n", total > totalfile }
 AWK
   cat > "$workdir/emit.awk" <<'AWK'
 BEGIN { n = 0 }

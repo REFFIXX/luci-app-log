@@ -1,5 +1,33 @@
 # Changelog
 
+## v5.0.0 (2026-12-17)
+
+History you can page, and GeoIP for the IPv6 the watcher already logs.
+
+### History query
+
+- The dedupe window forgot the line it had just accepted once a history passed
+  3,000 unique lines, then counted that line again when the memory ring repeated
+  the tail of the daily file. The slot is evicted before it is overwritten.
+- Sorting by source or port kept the oldest 2,000 matches and the page called
+  them the newest. The sort window is now a ring of the most recent 2,000, and
+  the reported total is written with a portable `print` redirection.
+- Router history can filter **Probes** and **ICMP**, which the query already
+  understood and the dialog did not offer.
+
+### GeoIP
+
+- A global IPv6 address was treated as private, so it never received a country,
+  an ASN, a scan signal, or an AbuseIPDB link. Link-local, unique-local,
+  loopback, multicast and IPv4-mapped private addresses still skip the lookup.
+
+### Page
+
+- The "Known ports" chip now includes probes, matching the filter it applies.
+- The history toolbar is a seven-column grid, one column per control.
+- On a phone, a long address scrolls inside its card instead of widening the page.
+- Font weights are multiples of 100, so the browser keeps them.
+
 ## v4.0.5 (2026-11-06)
 
 ### Table layout

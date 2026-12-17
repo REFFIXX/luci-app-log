@@ -231,15 +231,38 @@ function formatBytes(value) {
 }
 
 function isPublic(ip) {
-  if (!ip || ip === '-' || ip === '0.0.0.0') return false;
-  if (ip.indexOf(':') >= 0) return false;
-  const p = ip.split('.').map(Number);
-  if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  return !(p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] >= 224 ||
-    (p[0] === 169 && p[1] === 254) ||
-    (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
-    (p[0] === 192 && p[1] === 168) ||
-    (p[0] === 100 && p[1] >= 64 && p[1] <= 127));
+  // Global unicast only. Link-local, unique-local and other non-global
+  // addresses are not worth a GeoIP lookup, and they are not a scan source.
+  function isPublicV4(text) {
+    const p = text.split('.').map(Number);
+    if (p.length !== 4 || p.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    return !(p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] >= 224 ||
+      (p[0] === 169 && p[1] === 254) ||
+      (p[0] === 172 && p[1] >= 16 && p[1] <= 31) ||
+      (p[0] === 192 && p[1] === 168) ||
+      (p[0] === 100 && p[1] >= 64 && p[1] <= 127));
+  }
+  function isPublicV6(text) {
+    const lower = text.toLowerCase();
+    const mapped = lower.match(/^(?:::|0:0:0:0:0:)ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPublicV4(mapped[1]);
+    if (lower === '::' || lower === '::1') return false;
+    let head = 0;
+    if (!lower.startsWith('::')) {
+      const first = lower.split(':')[0];
+      if (!/^[0-9a-f]{1,4}$/.test(first)) return false;
+      head = parseInt(first, 16);
+    }
+    // fe80::/10 link-local, fc00::/7 unique local, ff00::/8 multicast.
+    if ((head & 0xffc0) === 0xfe80) return false;
+    if ((head & 0xfe00) === 0xfc00) return false;
+    if ((head & 0xff00) === 0xff00) return false;
+    return (head & 0xe000) === 0x2000;
+  }
+  if (!ip || ip === '-' || ip === '0.0.0.0' || ip === '::') return false;
+  const text = String(ip).split('%')[0];
+  if (text.indexOf(':') >= 0) return isPublicV6(text);
+  return isPublicV4(text);
 }
 
 function parseFields(line) {
@@ -1115,13 +1138,15 @@ return view.extend({
     const verdict = E('select', {class: 'cbi-input-select', 'aria-label': _('Filter stored events by verdict')}, [
       E('option', {value: 'all'}, _('All verdicts')),
       E('option', {value: 'blocked'}, _('Blocked')),
+      E('option', {value: 'probe'}, _('Probes')),
       E('option', {value: 'other'}, _('Other')),
       E('option', {value: 'allowed'}, _('Allowed'))
     ]);
     const protocol = E('select', {class: 'cbi-input-select', 'aria-label': _('Filter stored events by protocol')}, [
       E('option', {value: 'all'}, _('All protocols')),
       E('option', {value: 'tcp'}, 'TCP'),
-      E('option', {value: 'udp'}, 'UDP')
+      E('option', {value: 'udp'}, 'UDP'),
+      E('option', {value: 'icmp'}, 'ICMP')
     ]);
     const port = E('input', {class: 'cbi-input-text', type: 'number', min: 1, max: 65535, placeholder: _('Port'), 'aria-label': _('Filter stored events by port')});
     const days = E('select', {class: 'cbi-input-select', 'aria-label': _('Limit stored events by age')}, [
@@ -2131,7 +2156,8 @@ return view.extend({
       class: 'fw-chip' + (active ? ' active' : '')
     }, attrs), label);
     const items = [];
-    const knownCount = (verdicts.get('Blocked') || 0) + (verdicts.get('Exposed') || 0) + (verdicts.get('Allowed') || 0);
+    const knownCount = (verdicts.get('Blocked') || 0) + (verdicts.get('Probe') || 0) +
+      (verdicts.get('Exposed') || 0) + (verdicts.get('Allowed') || 0);
     if (knownCount) items.push(chip(_('Known ports') + ' ' + knownCount, this.kindFilter === 'known', {
       'data-chip': 'kind', 'data-value': 'known'
     }));

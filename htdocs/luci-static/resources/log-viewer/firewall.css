@@ -101,7 +101,7 @@
 	display: block;
 	margin-top: 4px;
 	font-size: 22px;
-	font-weight: 850;
+	font-weight: 800;
 	line-height: 1.2;
 	font-variant-numeric: tabular-nums;
 }
@@ -196,7 +196,7 @@
 	border: 1px solid var(--fw-border);
 	border-radius: 999px;
 	font-size: 12px;
-	font-weight: 650;
+	font-weight: 600;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	cursor: pointer;
@@ -224,7 +224,7 @@
 .fw-shell .fw-insights-disclosure > summary {
 	padding: 10px 14px;
 	font-size: 13px;
-	font-weight: 750;
+	font-weight: 700;
 	cursor: pointer;
 }
 
@@ -246,7 +246,7 @@
 .fw-shell .fw-insight h3 {
 	margin: 0 0 8px;
 	font-size: 13px;
-	font-weight: 850;
+	font-weight: 800;
 	line-height: 1.35;
 }
 
@@ -408,7 +408,7 @@
 	background: var(--fw-surface);
 	border-bottom: 1px solid var(--fw-border);
 	font-size: 11px;
-	font-weight: 850;
+	font-weight: 800;
 	letter-spacing: .04em;
 	text-align: left;
 	text-transform: uppercase;
@@ -574,7 +574,7 @@
 .fw-shell .fw-more-actions > summary {
 	padding: 11px 14px;
 	font-size: 13px;
-	font-weight: 750;
+	font-weight: 700;
 	cursor: pointer;
 }
 
@@ -703,7 +703,7 @@
 	display: grid;
 	gap: 6px;
 	margin: 12px 0;
-	font-weight: 650;
+	font-weight: 600;
 }
 
 .fw-modal .fw-settings-field > span { font-size: 13px; }
@@ -922,7 +922,7 @@
 
 .fw-history-controls {
 	display: grid;
-	grid-template-columns: minmax(160px, 2fr) repeat(5, minmax(96px, 1fr)) repeat(2, minmax(88px, .8fr));
+	grid-template-columns: minmax(160px, 2fr) repeat(6, minmax(0, 1fr));
 	gap: 8px;
 	margin: 10px 0;
 }
@@ -1014,8 +1014,20 @@
 		display: grid;
 		grid-template-columns: 92px minmax(0, 1fr);
 		gap: 8px;
+		min-width: 0;
 		padding: 4px 0;
 		border-bottom: 0;
+		overflow: hidden;
+	}
+	/* Keep an address on one line, but scroll it inside the card. A nowrap
+	   IPv6 address otherwise widens the phone page. */
+	.fw-shell .fw-table td:nth-child(3),
+	.fw-shell .fw-source code,
+	.fw-shell .fw-source-link,
+	.fw-shell .fw-port,
+	.fw-shell .fw-time {
+		max-width: 100%;
+		overflow-x: auto;
 	}
 	.fw-shell .fw-table td::before {
 		content: attr(data-label);
