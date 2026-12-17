@@ -312,7 +312,11 @@ check "port sort puts the highest port first" has "$Q/sortport.json" "25125"
 awk 'BEGIN { for (i = 1; i <= 3001; i++)
   printf "Oct 31 06:00:01 2026 router kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=%d SYN\n", i
 }' > "$Q/dedupe.ring"
-tail -n 1 "$Q/dedupe.ring" >> "$Q/dedupe.ring"
+# Read the last line, then append it. GNU tail follows
+# `tail -n 1 file >> file` and writes until the disk is full.
+last=$(awk 'END { print }' "$Q/dedupe.ring")
+printf '%s\n' "$last" >> "$Q/dedupe.ring"
+check "dedupe fixture repeats the newest line once" equals "$(wc -l < "$Q/dedupe.ring" | tr -d ' ')" "3002"
 LOG_VIEWER_RING="$Q/dedupe.ring" run_query --limit 1 > "$Q/dedupe.json" 2>/dev/null
 check "dedupe json is valid" json_ok "$Q/dedupe.json"
 check "a repeated newest line is counted once past the dedupe window" has "$Q/dedupe.json" '"total":3001'
