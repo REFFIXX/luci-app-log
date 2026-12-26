@@ -1,21 +1,18 @@
-# luci-app-log v5.0.1
+# luci-app-log v5.0.2
 
-OpenWrt 25.12 bug-fix release. The package name remains `luci-app-log-viewer`.
+A fix release for the page, for OpenWrt 25.12. Recommended for everyone on v5.0.1 or v5.0.0.
 
-## What changed
+## Fixed
 
-Several router-side features only worked with the GNU tools used in testing, not with OpenWrt's BusyBox. They are now checked against an OpenWrt 25.12 root filesystem.
+- **WAN watch settings can be saved again.** The port list opened empty, so saving always failed.
+- **Readable in light and dark mode.** The title was unreadable in light mode and small text was nearly invisible in dark mode.
+- **Router history** uses the full window, its filters and buttons no longer overlap, and you can see and remove the source it is filtered to.
+- **On a phone**, addresses are no longer cut off and router history shows events as cards.
+- **Copy latest log line** and the check boxes in **Copy labels from port forwards** work.
 
-- **Persistent disk history works.** It never wrote a file before, and **Clear router history** always reported "history is busy". The retention limit in days now works too: daily files older than your setting (7 days by default) are removed after the upgrade.
-- **Events are no longer counted twice** when they are in both the live log and the router ring. Expect lower totals than in v5.0.0.
-- **Adding a port from an event keeps your settings.** It used to switch off other-port sampling and switch IPv6 back on. If you used that button, check **WAN watch settings** once.
-- **The installer uses this repository directly** instead of a redirect from its previous owner name. Use the command below and discard older copies.
-- **Removing a port from the watch list takes effect** when you save, not after a reboot.
-- Sorting the router history by source or port works.
-- "Last 24 hours" in the router history means 24 hours, and large histories page correctly.
-- Country and ASN cover every loaded source, and database age is shown again.
-- Fewer firewall reloads: none at boot or on a WAN reconnect when the rules are already active.
-- New: **Search router history** in the source panel.
+## Check your ports
+
+If you used **Add missing default ports** and saved in an earlier version, any ports you had added yourself were removed from the watch list. Open **Settings → WAN watch settings** and add them again.
 
 ## Upgrading
 
@@ -25,6 +22,6 @@ uclient-fetch -qO- https://raw.githubusercontent.com/REFFIXX/luci-app-log/main/i
 
 Then **hard-refresh the page** (Ctrl+F5 / Cmd+Shift+R) so the browser picks up the new script and stylesheet.
 
-No configuration changes. Settings, ports, WAN zone and history are preserved.
+Coming from v5.0.0 or earlier? Read the [v5.0.1 notes](https://github.com/REFFIXX/luci-app-log/releases/tag/v5.0.1) too: daily history files older than your retention setting are deleted, and event totals will be lower.
 
-GeoLite2 databases are not in the APK. See the README for the MaxMind EULA.
+Settings, ports, WAN zone and history are kept. Help is in the [wiki](https://github.com/REFFIXX/luci-app-log/wiki). GeoLite2 databases are not in the APK and are subject to the [MaxMind EULA](https://www.maxmind.com/en/geolite2/eula).

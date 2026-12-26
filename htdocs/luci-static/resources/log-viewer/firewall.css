@@ -12,7 +12,11 @@
 	--fw-panel: var(--background-color-medium, color-mix(in srgb, Canvas 94%, CanvasText));
 	--fw-surface: var(--background-color-low, color-mix(in srgb, Canvas 88%, CanvasText));
 	--fw-text: var(--text-color-high, CanvasText);
-	--fw-muted: var(--text-color-low, color-mix(in srgb, CanvasText 68%, transparent));
+	--fw-muted: color-mix(in srgb, var(--fw-text) 80%, var(--fw-bg));
+	--fw-red: #c81e3c;
+	--fw-orange: #b45309;
+	--fw-teal: #0e7490;
+	--fw-green: #15803d;
 	--fw-border: var(--border-color-low, rgba(127, 127, 127, .32));
 	--fw-accent: var(--primary-color-high, #2f6feb);
 	--fw-radius: 12px;
@@ -37,6 +41,19 @@
 .fw-modal * {
 	box-sizing: border-box;
 }
+
+/* The verdict colours are too dark for text on a dark background. */
+[data-darkmode="true"] .fw-shell,
+[data-darkmode="true"] .fw-modal {
+	--fw-red: #ff6b81;
+	--fw-orange: #f59e0b;
+	--fw-teal: #22b8d6;
+	--fw-green: #34c172;
+}
+
+/* Themes set content-box on search fields, which then outgrow their column. */
+.fw-shell input,
+.fw-modal input { box-sizing: border-box; }
 
 /* ------------------------------------------------------------------ header */
 
@@ -107,10 +124,10 @@
 }
 
 .fw-shell .fw-stat:nth-child(1) strong { color: var(--fw-text); }
-.fw-shell .fw-stat:nth-child(2) strong { color: #c81e3c; }
-.fw-shell .fw-stat:nth-child(3) strong { color: #b45309; }
-.fw-shell .fw-stat:nth-child(4) strong { color: #0e7490; }
-.fw-shell .fw-stat:nth-child(5) strong { color: #15803d; }
+.fw-shell .fw-stat:nth-child(2) strong { color: var(--fw-red); }
+.fw-shell .fw-stat:nth-child(3) strong { color: var(--fw-orange); }
+.fw-shell .fw-stat:nth-child(4) strong { color: var(--fw-teal); }
+.fw-shell .fw-stat:nth-child(5) strong { color: var(--fw-green); }
 
 /* ----------------------------------------------------------------- toolbar */
 
@@ -268,6 +285,7 @@
 	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 3px 10px;
 	padding: 8px 0;
+	color: var(--fw-text);
 	border-bottom: 1px solid var(--fw-border);
 	font-size: 13px;
 	line-height: 1.45;
@@ -455,8 +473,9 @@
 	font-weight: 500;
 }
 
-.fw-shell .fw-table td:nth-child(4) strong {
-	color: #b45309;
+.fw-shell .fw-table td:nth-child(4) strong,
+.fw-modal .fw-table td:nth-child(4) strong {
+	color: var(--fw-orange);
 	font-size: 14px;
 }
 
@@ -469,7 +488,8 @@
 	line-height: 1.45;
 }
 
-.fw-shell .fw-source-link {
+.fw-shell .fw-source-link,
+.fw-modal .fw-source-link {
 	padding: 0;
 	color: inherit;
 	font: inherit;
@@ -604,6 +624,12 @@
 	align-items: center;
 }
 
+.fw-shell .fw-history-control {
+	display: inline-flex;
+	gap: 8px;
+	align-items: center;
+}
+
 .fw-shell .fw-settings-actions select {
 	min-width: 200px;
 	min-height: 36px;
@@ -658,11 +684,16 @@
 	--fw-panel: var(--background-color-medium, color-mix(in srgb, Canvas 94%, CanvasText));
 	--fw-surface: var(--background-color-low, color-mix(in srgb, Canvas 88%, CanvasText));
 	--fw-text: var(--text-color-high, CanvasText);
-	--fw-muted: var(--text-color-low, color-mix(in srgb, CanvasText 68%, transparent));
+	--fw-muted: color-mix(in srgb, var(--fw-text) 80%, var(--fw-bg));
+	--fw-red: #c81e3c;
+	--fw-orange: #b45309;
+	--fw-teal: #0e7490;
+	--fw-green: #15803d;
 	--fw-border: var(--border-color-low, rgba(127, 127, 127, .32));
 	--fw-accent: var(--primary-color-high, #2f6feb);
 
 	width: min(780px, 94vw);
+	max-width: none;
 	max-height: 88vh;
 	overflow-y: auto;
 	color: var(--fw-text);
@@ -787,12 +818,12 @@
 
 .fw-modal .fw-modal-actions {
 	position: sticky;
-	bottom: -1px;
+	bottom: -.5em;
 	display: flex;
 	justify-content: flex-end;
 	gap: 8px;
-	margin-top: 16px;
-	padding-top: 12px;
+	margin: 16px 0 -.5em;
+	padding: 12px 0 .75em;
 	background: var(--fw-bg);
 	border-top: 1px solid var(--fw-border);
 }
@@ -932,7 +963,13 @@
 .fw-history-controls input,
 .fw-history-controls select { width: 100%; min-height: 36px; }
 
-.fw-history-tablewrap { max-height: 52vh; }
+.fw-history-tablewrap {
+	max-height: 52vh;
+	overflow: auto;
+	background: var(--fw-panel);
+	border: 1px solid var(--fw-border);
+	border-radius: 10px;
+}
 
 .fw-history-pager {
 	display: flex;
@@ -970,6 +1007,11 @@
 	.fw-shell .fw-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+@media (max-width: 1100px) {
+	.fw-history-controls { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.fw-history-controls input[type="search"] { grid-column: 1 / -1; }
+}
+
 @media (max-width: 900px) {
 	.fw-shell .fw-insights { grid-template-columns: 1fr; }
 	.fw-shell .fw-insight-policy,
@@ -990,15 +1032,15 @@
 		background: transparent;
 		border: 0;
 	}
-	.fw-shell .fw-table {
+	:is(.fw-shell, .fw-modal) .fw-table {
 		min-width: 0;
 		display: block;
 	}
-	.fw-shell .fw-table thead { display: none; }
-	.fw-shell .fw-table tbody,
-	.fw-shell .fw-table tr,
-	.fw-shell .fw-table td { display: block; width: 100%; }
-	.fw-shell .fw-table tbody tr {
+	:is(.fw-shell, .fw-modal) .fw-table thead { display: none; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody,
+	:is(.fw-shell, .fw-modal) .fw-table tr,
+	:is(.fw-shell, .fw-modal) .fw-table td { display: block; width: 100%; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr {
 		margin-bottom: 10px;
 		padding: 8px 12px;
 		background: var(--fw-panel);
@@ -1006,13 +1048,13 @@
 		border-radius: 10px;
 		box-shadow: none;
 	}
-	.fw-shell .fw-table tbody tr.fw-blocked { border-left: 4px solid #c81e3c; }
-	.fw-shell .fw-table tbody tr.fw-probe { border-left: 4px solid #9a6b00; }
-	.fw-shell .fw-table tbody tr.fw-other { border-left: 4px solid #b45309; }
-	.fw-shell .fw-table tbody tr.fw-observed { border-left: 4px solid #6b7280; }
-	.fw-shell .fw-table tbody tr.fw-allowed { border-left: 4px solid #15803d; }
-	.fw-shell .fw-table tbody tr.fw-exposed { border-left: 4px solid #0e7490; }
-	.fw-shell .fw-table td {
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr.fw-blocked { border-left: 4px solid #c81e3c; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr.fw-probe { border-left: 4px solid #9a6b00; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr.fw-other { border-left: 4px solid #b45309; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr.fw-observed { border-left: 4px solid #6b7280; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr.fw-allowed { border-left: 4px solid #15803d; }
+	:is(.fw-shell, .fw-modal) .fw-table tbody tr.fw-exposed { border-left: 4px solid #0e7490; }
+	:is(.fw-shell, .fw-modal) .fw-table td {
 		display: grid;
 		grid-template-columns: 92px minmax(0, 1fr);
 		gap: 8px;
@@ -1023,15 +1065,15 @@
 	}
 	/* Keep an address on one line, but scroll it inside the card. A nowrap
 	   IPv6 address otherwise widens the phone page. */
-	.fw-shell .fw-table td:nth-child(3),
-	.fw-shell .fw-source code,
-	.fw-shell .fw-source-link,
-	.fw-shell .fw-port,
-	.fw-shell .fw-time {
+	:is(.fw-shell, .fw-modal) .fw-table td:nth-child(3),
+	:is(.fw-shell, .fw-modal) .fw-source code,
+	:is(.fw-shell, .fw-modal) .fw-source-link,
+	:is(.fw-shell, .fw-modal) .fw-port,
+	:is(.fw-shell, .fw-modal) .fw-time {
 		max-width: 100%;
 		overflow-x: auto;
 	}
-	.fw-shell .fw-table td::before {
+	:is(.fw-shell, .fw-modal) .fw-table td::before {
 		content: attr(data-label);
 		color: var(--fw-muted);
 		font-size: 10px;
@@ -1039,8 +1081,14 @@
 		letter-spacing: .05em;
 		text-transform: uppercase;
 	}
-	.fw-shell .fw-time,
-	.fw-shell .fw-source { min-width: 0; }
+	/* The label is the first column; everything else in a cell belongs to the second. */
+	:is(.fw-shell, .fw-modal) .fw-table td > * { grid-column: 2; justify-self: start; }
+	:is(.fw-shell, .fw-modal) .fw-table td.fw-source { grid-template-columns: 92px auto minmax(0, 1fr); column-gap: 4px; }
+	:is(.fw-shell, .fw-modal) .fw-table td.fw-source > .fw-source-link { grid-column: 3; }
+	:is(.fw-shell, .fw-modal) .fw-table td.fw-source > small { grid-column: 2 / -1; }
+	:is(.fw-shell, .fw-modal) .fw-time,
+	:is(.fw-shell, .fw-modal) .fw-source { min-width: 0; }
+	.fw-history-tablewrap { background: transparent; border: 0; }
 	.fw-shell .fw-history-controls { grid-template-columns: 1fr; }
 	.fw-modal .fw-watch-grid { grid-template-columns: 1fr; gap: 0; }
 	.fw-drawer-modal { width: 100vw; }

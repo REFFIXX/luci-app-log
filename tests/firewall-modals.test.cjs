@@ -7,7 +7,11 @@ const source = fs.readFileSync(path.join(__dirname, '../htdocs/luci-static/resou
 
 function makeE() {
   function E(tag, attrs, ...children) {
-    const node = {tag, attrs: attrs || {}, children: [], value: attrs && attrs.value, checked: attrs && attrs.checked,
+    // Like LuCI: every attribute that is not null is written, so `disabled: false`
+    // disables a button. A textarea does not read its value from an attribute.
+    const on = name => !!attrs && attrs[name] != null;
+    const node = {tag, attrs: attrs || {}, children: [], value: tag === 'textarea' ? '' : attrs && attrs.value,
+      checked: on('checked'), disabled: on('disabled'), hidden: on('hidden'),
       addEventListener() {}, removeEventListener() {}, appendChild(child) { this.children.push(child); }};
     const add = child => {
       if (child == null) return;
@@ -174,12 +178,43 @@ test('router history opens filtered to the source it was opened from', async () 
   const args = calls.find(([command]) => command === '/usr/sbin/log-viewer-query')[1];
   assert.equal(args[args.indexOf('--source') + 1], '203.0.113.9');
   const chip = walk(getModal().content).find(node => node.attrs && node.attrs.class === 'fw-chip active');
-  assert.equal(chip.attrs.hidden, false);
+  assert.equal(chip.hidden, false);
   chip.attrs.click();
   await new Promise(setImmediate);
   const queries = calls.filter(([command]) => command === '/usr/sbin/log-viewer-query');
   assert.equal(queries.length, 2);
   assert.ok(!queries[1][1].includes('--source'));
+});
+
+test('saving the WAN watch without edits keeps the saved ports', async () => {
+  const {obj, getModal, calls} = await load(JSON.stringify({
+    enabled: true, mode: 'verdict', wan_zone: 'wan', ipv6: true, wan_interface: 'auto', ports: '22,8096', installed: true
+  }));
+  await obj.openTrafficSettings();
+  await buttonNamed(walk(getModal().content), 'Save settings').attrs.click();
+  const call = calls.find(([command]) => command === '/usr/sbin/infra-port-watch-config');
+  assert.ok(call, 'the save must reach the router');
+  assert.equal(call[1].at(-1), '22,8096');
+});
+
+test('the source panel can copy its latest log line', async () => {
+  const {obj, getModal} = await load('{}');
+  const open = events => {
+    obj.openIpDrawer('203.0.113.9', events);
+    return buttonNamed(walk(getModal().content), 'Copy latest log line');
+  };
+  assert.equal(open([{source: '203.0.113.9', dport: 22, kind: 'Probe', rawLine: 'x', timestamp: 't'}]).disabled, false);
+  assert.equal(open([]).disabled, true);
+});
+
+test('only port forwards with a usable port can be imported as labels', async () => {
+  const {obj, getModal} = await load(JSON.stringify({redirects: [
+    {name: 'Jellyfin', source_zone: 'wan', source_ports: '8096'},
+    {name: 'Broken', source_zone: 'wan', source_ports: 'x'}
+  ]}));
+  await obj.importFirewallForwards();
+  const boxes = walk(getModal().content).filter(node => node.attrs.type === 'checkbox');
+  assert.deepEqual(boxes.map(box => [box.checked, box.disabled]), [[true, false], [false, true]]);
 });
 
 test('one packet in the live log and the router ring is one event', async () => {

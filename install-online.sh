@@ -3,7 +3,7 @@
 set -eu
 
 REPO=REFFIXX/luci-app-log
-VERSION_FALLBACK=v5.0.1
+VERSION_FALLBACK=v5.0.2
 FAMILY=25.12
 EXT=apk
 TMP="/tmp/reffix-luci-install.$$"

@@ -1,5 +1,36 @@
 # Changelog
 
+## v5.0.2 (2026-12-26)
+
+Fixes for the page itself, found by running it in a browser with LuCI's own
+code and standard theme. No router script or configuration file changed.
+
+### Controls
+
+- **WAN watch settings** could not be saved. The port list opened empty, so
+  saving answered "Add at least one port to the watch list".
+- **Copy latest log line** in the source panel was always disabled.
+- The check boxes in **Copy labels from port forwards** were all locked, and
+  forwards without a usable port were ticked.
+- Router history opened from a source did not show which source it was
+  filtered to, so the filter could not be removed.
+
+LuCI writes `false` as an attribute value, which a browser reads as "on". The
+test double for LuCI's `E()` now does the same.
+
+### Appearance
+
+- The page title was dark on dark in light mode, and its header stayed on top
+  of the content while scrolling.
+- Secondary text was nearly invisible in dark mode. Verdict and port colours
+  are brighter there too.
+- Router history uses the width of the window. Its filters no longer overlap,
+  and events no longer run underneath the page buttons.
+- On a phone, source addresses are no longer cut off, and router history shows
+  events as cards.
+- The help text for service labels describes what they do: they apply to
+  probe mode.
+
 ## v5.0.1 (2026-12-26)
 
 Fixes for problems that only show on a real router. The test suite ran against

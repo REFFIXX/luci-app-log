@@ -238,6 +238,12 @@ const SERVICES = {
   9418:'Git',10000:'Webmin',10250:'Kubelet',11211:'Memcached',27017:'MongoDB',51820:'WireGuard'
 };
 
+// LuCI's E() writes every attribute that is not null, and a browser treats
+// disabled="false" as disabled. Pass null to leave a boolean attribute out.
+function boolAttr(on) {
+  return on ? '' : null;
+}
+
 function esc(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, function(c) {
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
@@ -1033,7 +1039,7 @@ return view.extend({
         if (!from || to < from || to > 65535 || ports.length + to - from + 1 > 256) { valid = false; return; }
         for (let port = from; port <= to; port++) ports.push(port);
       });
-      const check = E('input', {type: 'checkbox', disabled: !valid, checked: valid});
+      const check = E('input', {type: 'checkbox', disabled: boolAttr(!valid), checked: boolAttr(valid)});
       const protocol = item.protocol || 'tcp';
       return {item, ports, check, label: E('label', {class: 'fw-settings-field fw-check-field'}, [check,
         E('span', {}, (item.name || _('Unnamed forward')) + ' · ' + (item.source_zone || '?') + ' · ' + portSpec + '/' + protocol +
@@ -1189,7 +1195,7 @@ return view.extend({
       E('option', {value: 'source'}, _('Source')),
       E('option', {value: 'port'}, _('Port'))
     ]);
-    const sourceChip = E('button', {class: 'fw-chip active', type: 'button', hidden: !state.source, click: () => {
+    const sourceChip = E('button', {class: 'fw-chip active', type: 'button', hidden: boolAttr(!state.source), click: () => {
       state.source = '';
       sourceChip.hidden = true;
       reload();
@@ -1329,7 +1335,9 @@ return view.extend({
     ipv6.checked = ipv6Value;
     const otherSample = E('input', {type: 'checkbox'});
     otherSample.checked = !!config && flagOn(config.log_other_ports, false);
-    const watchPorts = E('textarea', {class: 'cbi-input-text fw-port-list', rows: 7, placeholder: _('One port per line, or separated by commas/spaces'), value: portValue});
+    const watchPorts = E('textarea', {class: 'cbi-input-text fw-port-list', rows: 7, placeholder: _('One port per line, or separated by commas/spaces')});
+    // A textarea ignores a value attribute.
+    watchPorts.value = portValue;
     const ports = E('textarea', {class: 'cbi-input-text fw-port-list', rows: 5, placeholder: _('8096 = Jellyfin\n8920 = Jellyfin HTTPS')});
     ports.value = Object.entries(this.exposedPorts).map(([port, label]) => port + ' = ' + label).join('\n');
     const error = E('p', {class: 'fw-modal-error', hidden: true, role: 'alert'});
@@ -2342,7 +2350,7 @@ return view.extend({
       this.tbody
     ]);
 
-    this.deletePresetButton = E('button', {class: 'cbi-button', disabled: !this.presets.value, click: () => this.removeFilterPreset()}, _('Delete saved filter'));
+    this.deletePresetButton = E('button', {class: 'cbi-button', disabled: boolAttr(!this.presets.value), click: () => this.removeFilterPreset()}, _('Delete saved filter'));
     this.insightClear = E('button', {class: 'cbi-button fw-insight-clear', hidden: true, click: () => {
       this.sourceFilter = '';
       this.portFilter = null;
@@ -2373,7 +2381,7 @@ return view.extend({
         ]),
         E('section', {class: 'fw-settings-section fw-settings-labels'}, [
           E('h3', {}, _('Exposed service labels')),
-          E('p', {class: 'fw-muted'}, _('A label renames a watch hit on that port from Blocked to Exposed. Labels stay in this browser. Copying them from port forwards does not change the firewall.')),
+          E('p', {class: 'fw-muted'}, _('In probe mode, a label shows hits on that port as Exposed instead of Probe. Labels stay in this browser. Copying them from port forwards does not change the firewall.')),
           E('div', {class: 'fw-settings-actions'}, [
             E('button', {class: 'cbi-button', click: () => this.importFirewallForwards()}, _('Copy labels from port forwards'))
           ])
@@ -2413,7 +2421,7 @@ return view.extend({
     ]);
 
     const result = E('div', {class: 'fw-shell'}, [
-      E('header', {class: 'fw-header'}, [
+      E('div', {class: 'fw-header'}, [
         E('img', {class: 'fw-logo', src: L.resource('log-viewer/logo.svg'), alt: '', width: 40, height: 40}),
         E('div', {}, [
           E('h1', {class: 'fw-title'}, _('Firewall Log')),
@@ -2617,7 +2625,7 @@ return view.extend({
     const first = events.length ? events[events.length - 1] : null;
     const last = events.length ? events[0] : null;
     const ptr = E('dd', {class: 'fw-drawer-ptr'}, _('Resolving…'));
-    const kindClass = event => event.kind === 'Blocked' ? 'blocked' :
+    const kindClass = event => event.kind === 'Blocked' ? 'blocked' : event.kind === 'Probe' ? 'probe' :
       (event.kind === 'Allowed' ? 'allowed' : (event.kind === 'Exposed' ? 'exposed' :
       (event.kind === 'Other' ? 'other' : 'observed')));
     const portButtons = [...portCounts.entries()]
@@ -2653,7 +2661,7 @@ return view.extend({
             .then(() => ui.addNotification(null, E('p', _('Source IP copied.')), 'info'))
             .catch(() => ui.addNotification(null, E('p', _('Could not copy the source IP.')), 'error'));
         }}, _('Copy IP')),
-        E('button', {class: 'cbi-button', type: 'button', disabled: !last, click: () => {
+        E('button', {class: 'cbi-button', type: 'button', disabled: boolAttr(!last), click: () => {
           copyToClipboard(last ? last.rawLine : '')
             .then(() => ui.addNotification(null, E('p', _('Log line copied.')), 'info'))
             .catch(() => ui.addNotification(null, E('p', _('Could not copy the log line.')), 'error'));

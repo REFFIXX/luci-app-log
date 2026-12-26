@@ -349,3 +349,14 @@ test('GeoIP considers every loaded source and stores a batch once', () => {
   const remember = source.slice(source.indexOf('  rememberGeo:'), source.indexOf('  enrich: async'));
   assert.equal(remember.split('localStorage.setItem').length - 1, 1);
 });
+
+test('the page keeps its own look inside a LuCI theme', () => {
+  // Themes style every <header> as their sticky top bar.
+  assert.doesNotMatch(source, /E\('header'/);
+  // The low text colour of the standard theme is close to its dark background.
+  assert.doesNotMatch(css, /--text-color-low/);
+  // The stored events scroll in their own box instead of running under the pager.
+  assert.match(css, /\.fw-history-tablewrap \{[^}]*overflow: auto/);
+  // The standard theme caps every dialog at 600px.
+  assert.match(css, /\.fw-modal \{[^}]*max-width: none/);
+});
