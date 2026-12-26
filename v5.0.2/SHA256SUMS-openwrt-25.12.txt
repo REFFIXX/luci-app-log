@@ -1,0 +1,2 @@
+c22428d5349efe6451206aa38b16a6246a746fd6d29f4f127c044feba2d68efc  reffix-luci-app-log-viewer-openwrt-25.12.apk
+97450c0856c90c0bbe833a9789f58187fc51549446e7de756634d49481988279  reffix-libmaxminddb-openwrt-25.12.apk
