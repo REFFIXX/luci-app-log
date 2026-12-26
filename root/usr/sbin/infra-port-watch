@@ -324,13 +324,8 @@ install_probe() {
   echo "INFRA_PORT_WATCH probe installed on $wan (IPv4$([ "$ipv6" = 1 ] && echo '+IPv6'))"
 }
 
-install_verdict() {
-  [ -n "$NORMALIZED_PORTS" ] || { fail "The WAN watch port list is empty."; return 1; }
-  if ! zone_exists "$wan_zone"; then
-    fail "Firewall zone '$wan_zone' not found. Set the WAN zone name in WAN watch settings."
-    return 1
-  fi
-
+# Write the three generated includes below $INCLUDE_DIR.
+write_verdict_includes() {
   mkdir -p "$INCLUDE_DIR/table-pre" "$INCLUDE_DIR/chain-post/input_$wan_zone" "$INCLUDE_DIR/chain-post/forward_$wan_zone"
 
   cat > "$INCLUDE_DIR/table-pre/10-log-viewer.nft" <<EOF
@@ -372,6 +367,50 @@ EOF
 
   write_chain_include "input_$wan_zone" "INFRA_PORT_BLOCK: " "lv_vin"
   write_chain_include "forward_$wan_zone" "INFRA_PORT_BLOCK: " "lv_vfw"
+}
+
+verdict_files() {
+  printf '%s\n' table-pre/10-log-viewer.nft \
+    "chain-post/input_$wan_zone/10-log-viewer.nft" \
+    "chain-post/forward_$wan_zone/10-log-viewer.nft"
+}
+
+# True when the live firewall already runs exactly these rules. fw4 keeps the
+# includes across its own reloads, so a boot or a WAN reconnect then needs
+# neither a flash write nor another firewall reload.
+verdict_current() {
+  installed_verdict || return 1
+  installed_probe && return 1
+  staged="${TMPDIR:-/tmp}/log-viewer-verdict.$$"
+  (INCLUDE_DIR="$staged"; write_verdict_includes)
+  same=0
+  for file in $(verdict_files); do
+    [ -f "$INCLUDE_DIR/$file" ] && [ "$(cat "$INCLUDE_DIR/$file")" = "$(cat "$staged/$file")" ] || same=1
+  done
+  # A leftover include for a renamed zone also needs the full apply.
+  [ "$(verdict_include_count)" = 3 ] || same=1
+  rm -rf "$staged"
+  return "$same"
+}
+
+verdict_include_count() {
+  n=0
+  for path in "$INCLUDE_DIR"/table-pre/10-log-viewer.nft \
+              "$INCLUDE_DIR"/chain-post/input_*/10-log-viewer.nft \
+              "$INCLUDE_DIR"/chain-post/forward_*/10-log-viewer.nft; do
+    [ -e "$path" ] && n=$((n + 1))
+  done
+  printf '%s' "$n"
+}
+
+install_verdict() {
+  [ -n "$NORMALIZED_PORTS" ] || { fail "The WAN watch port list is empty."; return 1; }
+  if ! zone_exists "$wan_zone"; then
+    fail "Firewall zone '$wan_zone' not found. Set the WAN zone name in WAN watch settings."
+    return 1
+  fi
+
+  write_verdict_includes
 
   if ! fw4_validate; then
     remove_verdict_includes
@@ -379,7 +418,12 @@ EOF
     return 1
   fi
 
+  # fw4 flushes the rules of its table on a reload, not the named sets, so ports
+  # taken off the list would stay in the live set.
+  nft flush set inet fw4 lv_watch_ports 2>/dev/null || true
   if ! fw4_reload; then
+    # The old rules are still loaded and must not be left with an empty set.
+    nft add element inet fw4 lv_watch_ports "{ $(port_elements "$NORMALIZED_PORTS") }" 2>/dev/null || true
     remove_verdict_includes
     fail "Could not reload the firewall to activate the watch rules."
     return 1
@@ -476,10 +520,19 @@ print_config() {
 
 case "${1:-}" in
   get) print_config ;;
-  apply)
+  apply|ensure)
     load_settings
     load_ports
+    if [ "$1" = ensure ] && [ "$enabled" = 1 ] && [ "$mode" = verdict ] && verdict_current; then
+      echo "INFRA_PORT_WATCH verdict mode already active on zone $wan_zone"
+      exit 0
+    fi
+    had_verdict="$(verdict_include_count)"
     remove_all
+    # Leaving verdict mode: the live ruleset still holds the removed includes.
+    if [ "$had_verdict" != 0 ] && { [ "$enabled" != 1 ] || [ "$mode" != verdict ]; }; then
+      fw4_reload || true
+    fi
     [ "$enabled" = 1 ] || { echo "INFRA_PORT_WATCH disabled"; exit 0; }
     nft_present || { fail "nft is not available; the WAN watch needs nftables."; exit 1; }
     if [ "$mode" = verdict ]; then
@@ -494,5 +547,5 @@ case "${1:-}" in
     fw4_reload || true
     echo "INFRA_PORT_WATCH removed"
     ;;
-  *) echo 'usage: infra-port-watch {get|apply|remove}' >&2; exit 2 ;;
+  *) echo 'usage: infra-port-watch {get|apply|ensure|remove}' >&2; exit 2 ;;
 esac

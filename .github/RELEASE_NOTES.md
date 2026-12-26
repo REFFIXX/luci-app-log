@@ -1,21 +1,26 @@
-# luci-app-log v5.0.0
+# luci-app-log v5.0.1
 
-OpenWrt 25.12 release. The package name remains `luci-app-log-viewer`.
+OpenWrt 25.12 bug-fix release. The package name remains `luci-app-log-viewer`.
 
 ## What changed
 
-Router history stays accurate once it grows, and global IPv6 addresses get the same local GeoIP treatment as IPv4.
+Several router-side features only worked with the GNU tools used in testing, not with OpenWrt's BusyBox. They are now checked against an OpenWrt 25.12 root filesystem.
 
-- A repeated firewall line is counted once, including the overlap between the daily files and the memory ring after 3,000 unique lines.
-- Sorting stored events by source or port uses the most recent 2,000 matches. The page already described that window; the query was keeping the oldest 2,000.
-- Router history can filter probes and ICMP.
-- Global IPv6 sources are enriched from the local GeoLite2 databases. Link-local and unique-local addresses are still skipped.
-- The known-port count includes probes. Long addresses scroll inside the phone card. Font weights are values a browser will actually apply.
+- **Persistent disk history works.** It never wrote a file before, and **Clear router history** always reported "history is busy". The retention limit in days now works too: daily files older than your setting (7 days by default) are removed after the upgrade.
+- **Events are no longer counted twice** when they are in both the live log and the router ring. Expect lower totals than in v5.0.0.
+- **Adding a port from an event keeps your settings.** It used to switch off other-port sampling and switch IPv6 back on. If you used that button, check **WAN watch settings** once.
+- **The installer uses this repository directly** instead of a redirect from its previous owner name. Use the command below and discard older copies.
+- **Removing a port from the watch list takes effect** when you save, not after a reboot.
+- Sorting the router history by source or port works.
+- "Last 24 hours" in the router history means 24 hours, and large histories page correctly.
+- Country and ASN cover every loaded source, and database age is shown again.
+- Fewer firewall reloads: none at boot or on a WAN reconnect when the rules are already active.
+- New: **Search router history** in the source panel.
 
 ## Upgrading
 
 ```sh
-uclient-fetch -qO- https://raw.githubusercontent.com/softstaticx/luci-app-log/main/install-online.sh | sh
+uclient-fetch -qO- https://raw.githubusercontent.com/REFFIXX/luci-app-log/main/install-online.sh | sh
 ```
 
 Then **hard-refresh the page** (Ctrl+F5 / Cmd+Shift+R) so the browser picks up the new script and stylesheet.

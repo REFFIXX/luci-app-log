@@ -51,7 +51,7 @@ test('the release pipeline ships the version file and the C source', () => {
 });
 
 test('the installer targets this repository and tolerates upgrades', () => {
-  assert.match(installer, /^REPO=softstaticx\/luci-app-log$/m);
+  assert.match(installer, /^REPO=REFFIXX\/luci-app-log$/m);
   assert.match(installer, /apk version -t/);
   assert.match(installer, /--force-reinstall|APK_FORCE_REINSTALL/);
   assert.match(installer, /installed_pkgver/);

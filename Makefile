@@ -23,7 +23,7 @@ define Package/luci-app-log-viewer
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=Firewall Log
-  URL:=https://github.com/softstaticx/luci-app-log
+  URL:=https://github.com/REFFIXX/luci-app-log
   DEPENDS:=+luci-base +logd +ucode +ucode-mod-fs +jsonfilter +libmaxminddb +firewall4
 endef
 

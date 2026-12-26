@@ -2,8 +2,8 @@
 # REFFIX Log Viewer installer for OpenWrt 25.12 / APK (Flint4 / MediaTek Filogic).
 set -eu
 
-REPO=softstaticx/luci-app-log
-VERSION_FALLBACK=v5.0.0
+REPO=REFFIXX/luci-app-log
+VERSION_FALLBACK=v5.0.1
 FAMILY=25.12
 EXT=apk
 TMP="/tmp/reffix-luci-install.$$"

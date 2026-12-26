@@ -52,8 +52,10 @@ json_escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n'
 }
 
+# OpenWrt's BusyBox has no stat(1). Always print a number: it goes into JSON.
 file_size() {
-  stat -c %s "$1" 2>/dev/null || echo 0
+  size="$(ls -ln "$1" 2>/dev/null | awk 'NR == 1 { print $5 }')"
+  printf '%s\n' "${size:-0}"
 }
 
 set_status() {

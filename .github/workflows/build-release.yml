@@ -1,5 +1,7 @@
 # luci-app-log release pipeline: OpenWrt 25.12 / APK only.
 
+name: Build and publish release
+
 on:
   push:
     branches:
@@ -13,8 +15,16 @@ permissions:
   contents: write
 
 jobs:
+  # A release is only built from a commit that passes the full validation.
+  validate:
+    if: "startsWith(github.event.head_commit.message, 'release: v')"
+    permissions:
+      contents: read
+    uses: ./.github/workflows/validate.yml
+
   build-packages:
     if: "startsWith(github.event.head_commit.message, 'release: v')"
+    needs: validate
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

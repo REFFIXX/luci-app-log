@@ -84,6 +84,21 @@ case "$DAYS" in ''|*[!0-9]*) DAYS=0 ;; esac
 
 load_config
 
+# The ring repeats the tail of the daily files, so the window has to span the
+# whole ring (up to 5,000 lines) plus the lines still waiting in the buffer.
+if [ -f "$RING" ]; then
+  ring_lines="$(wc -l < "$RING" | tr -d '[:space:]')"
+  case "$ring_lines" in ''|*[!0-9]*) ring_lines=0 ;; esac
+  [ $((ring_lines + 500)) -le "$DEDUPE" ] || DEDUPE=$((ring_lines + 500))
+fi
+
+# Daily files are selected by modification time, which is only precise to a
+# file. The cutoff trims the lines inside them, in the router's local time.
+CUTOFF=
+if [ "$DAYS" -gt 0 ]; then
+  CUTOFF="$(date -d "@$(($(date +%s) - DAYS * 86400))" +%Y%m%d%H%M%S 2>/dev/null || true)"
+fi
+
 workdir="${TMP_DIR}/log-viewer-query.$$"
 mkdir -p "$workdir"
 trap 'rm -rf "$workdir"' EXIT INT TERM
@@ -109,15 +124,27 @@ collect() {
 # duplicating the program text, and all user input arrives through the
 # environment so backslashes are never reinterpreted by awk.
 cat > "$workdir/common.awk" <<'AWK'
-function value(line, key,   re, s) {
-  re = "(^|[ \t])" key "=([^ \t]+)"
-  if (match(line, re)) {
-    s = substr(line, RSTART, RLENGTH)
-    sub(/^[ \t]/, "", s)
-    sub("^" key "=", "", s)
-    return s
-  }
-  return ""
+# Plain string search: building a regular expression per field and per line
+# dominated the run time of a filtered query.
+function value(line, key,   p, s) {
+  p = index(" " line, " " key "=")
+  if (!p) return ""
+  s = substr(line, p + length(key) + 1)
+  sub(/[ \t].*/, "", s)
+  return s
+}
+# "Thu Dec 17 09:24:43 2026 ..." as 20261217092443, or "" when a line has no
+# readable timestamp. The weekday is optional.
+function stamp(line,   f, n, i, m, t) {
+  n = split(substr(line, 1, 32), f, " ")
+  i = (f[2] ~ /^[0-9]+$/) ? 1 : 2
+  if (n < i + 3) return ""
+  m = index("JanFebMarAprMayJunJulAugSepOctNovDec", f[i])
+  if (length(f[i]) != 3 || !m || m % 3 != 1) return ""
+  if (f[i + 2] !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/ || f[i + 3] !~ /^[0-9][0-9][0-9][0-9]$/) return ""
+  t = f[i + 2]
+  gsub(/:/, "", t)
+  return sprintf("%s%02d%02d%s", f[i + 3], (m + 2) / 3, f[i + 1], t)
 }
 function kind(line) {
   if (line ~ /INFRA_PORT_OTHER:/) return "other"
@@ -139,12 +166,12 @@ function jesc(s,   out, i, c) {
   }
   return out
 }
-function wanted(line,   k, s) {
-  k = kind(line)
-  if (verdict == "blocked" && k != "blocked") return 0
-  if (verdict == "allowed" && k != "allowed") return 0
-  if (verdict == "other" && k != "other") return 0
-  if (verdict == "probe" && k != "probe") return 0
+function wanted(line,   s) {
+  if (cutoff != "") {
+    s = stamp(line)
+    if (s != "" && s < cutoff "") return 0
+  }
+  if (verdict != "all" && kind(line) != verdict) return 0
   if (protocol != "all" && tolower(value(line, "PROTO")) != protocol) return 0
   if (port != "" && value(line, "DPT") != port) return 0
   if (source != "" && value(line, "SRC") != source) return 0
@@ -173,8 +200,7 @@ if [ "$SORTBY" = time ]; then
   cat > "$workdir/page.awk" <<'AWK'
 BEGIN { total = 0; slot = 0; n = 0; window = offset + limit }
 {
-  if (!accept($0)) next
-  if (!wanted($0)) next
+  if (!wanted($0) || !accept($0)) next
   total++
   if (order == "asc") {
     if (total > offset && total <= offset + limit) page[++n] = $0
@@ -200,7 +226,7 @@ AWK
     -v limit="$LIMIT" -v offset="$OFFSET" -v order="$ORDER" \
     -v verdict="$VERDICT" -v protocol="$PROTOCOL" -v port="$PORT" \
     -v source="$SOURCE" -v sort="$SORTBY" \
-    -v dedupe="$DEDUPE"
+    -v dedupe="$DEDUPE" -v cutoff="$CUTOFF"
 else
   # Sort by source or port: the most recent SORT_MAX matches are written
   # with a sort key, sorted with the C locale, then paged. Anything beyond
@@ -209,8 +235,7 @@ else
   cat > "$workdir/key.awk" <<'AWK'
 BEGIN { total = 0; slot = 0; n = 0 }
 {
-  if (!accept($0)) next
-  if (!wanted($0)) next
+  if (!wanted($0) || !accept($0)) next
   total++
   idx = n % sortmax
   if (sort == "source") keys[idx] = value($0, "SRC")
@@ -225,7 +250,7 @@ END {
   start = (n < sortmax) ? 0 : (n % sortmax)
   for (i = 0; i < kept; i++) {
     j = (start + i) % sortmax
-    printf "%s\t%s\n", keys[j], lines[j]
+    printf "%s\t%05d\t%s\n", keys[j], (order == "desc" ? i : 99999 - i), lines[j]
   }
 }
 AWK
@@ -240,8 +265,8 @@ END {
 AWK
   collect | LV_SEARCH="$SEARCH" awk -f "$workdir/common.awk" -f "$workdir/key.awk" \
     -v verdict="$VERDICT" -v protocol="$PROTOCOL" -v port="$PORT" \
-    -v source="$SOURCE" -v sort="$SORTBY" \
-    -v sortmax="$SORT_MAX" -v dedupe="$DEDUPE" -v totalfile="$workdir/total" \
+    -v source="$SOURCE" -v sort="$SORTBY" -v order="$ORDER" \
+    -v sortmax="$SORT_MAX" -v dedupe="$DEDUPE" -v cutoff="$CUTOFF" -v totalfile="$workdir/total" \
     > "$workdir/sorted"
 
   total="$(cat "$workdir/total" 2>/dev/null || echo 0)"
@@ -250,8 +275,10 @@ AWK
   [ "$total" -le "$SORT_MAX" ] || partial=true
   reverse=""
   [ "$ORDER" = desc ] && reverse="-r"
+  # OpenWrt's BusyBox sort has no -t or -k, so whole lines are compared: the key,
+  # then a fixed-width sequence that keeps equal keys newest first.
   # shellcheck disable=SC2086
-  sort -t "$(printf '\t')" -k1,1 $reverse "$workdir/sorted" | cut -f2- \
+  sort $reverse "$workdir/sorted" | cut -f3- \
     | awk -f "$workdir/common.awk" -f "$workdir/emit.awk" \
       -v limit="$LIMIT" -v offset="$OFFSET" -v total="$total" \
       -v sort="$SORTBY" -v order="$ORDER" -v partial="$partial"

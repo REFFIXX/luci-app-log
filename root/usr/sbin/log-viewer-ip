@@ -1,7 +1,7 @@
 #!/bin/sh
 # Reverse DNS helper for the source drawer.
 #
-# The lookup is bounded by `timeout` because a dead resolver would otherwise
+# The lookup is bounded because a dead resolver would otherwise
 # block the rpcd/cgi request for the resolver's full retry window.
 set -eu
 
@@ -53,11 +53,17 @@ fi
 
 name=""
 if command -v nslookup >/dev/null 2>&1; then
-  if command -v timeout >/dev/null 2>&1; then
-    name="$(timeout 4 nslookup "$ip" 2>/dev/null | sed -n -e 's/^[[:space:]]*[Nn]ame:[[:space:]]*//p' -e 's/^.*[Nn]ame[[:space:]]*=[[:space:]]*//p' | head -n 1)"
-  else
-    name="$(nslookup "$ip" 2>/dev/null | sed -n -e 's/^[[:space:]]*[Nn]ame:[[:space:]]*//p' -e 's/^.*[Nn]ame[[:space:]]*=[[:space:]]*//p' | head -n 1)"
-  fi
+  answer="${LOG_VIEWER_TMP:-/tmp}/log-viewer-ptr.$$"
+  trap 'rm -f "$answer"' EXIT
+  # OpenWrt's BusyBox has no timeout(1), so a background timer ends the lookup.
+  # Its output is detached because the caller waits for this script's stdout.
+  nslookup "$ip" > "$answer" 2>/dev/null &
+  lookup=$!
+  (sleep 4; kill "$lookup") >/dev/null 2>&1 &
+  timer=$!
+  wait "$lookup" 2>/dev/null || true
+  kill "$timer" 2>/dev/null || true
+  name="$(sed -n -e 's/^[[:space:]]*[Nn]ame:[[:space:]]*//p' -e 's/^.*[Nn]ame[[:space:]]*=[[:space:]]*//p' "$answer" | head -n 1)"
 fi
 name="$(printf '%s' "$name" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\r\n' | sed 's/\.$//')"
 printf '{"ip":"%s","name":"%s"}\n' "$ip" "$name"

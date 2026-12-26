@@ -186,6 +186,8 @@
 
 .fw-shell .fw-chips[hidden] { display: none; }
 
+.fw-modal .fw-chip[hidden] { display: none !important; }
+
 .fw-shell .fw-chip,
 .fw-modal .fw-chip {
 	max-width: 260px;

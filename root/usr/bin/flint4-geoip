@@ -30,6 +30,10 @@ valid_ip() {
   return 0
 }
 
+# OpenWrt's BusyBox has no stat(1).
+file_size() { ls -ln "$1" 2>/dev/null | awk 'NR == 1 { print $5 }'; }
+file_mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
+
 have_mmdb() {
   [ -s "$country_db" ] || [ -s "$asn_db" ] || return 1
   command -v mmdblookup >/dev/null 2>&1
@@ -89,19 +93,19 @@ status() {
   reason=""
   country_bytes=0
   asn_bytes=0
-  if [ -s "$country_db" ]; then country_bytes="$(stat -c %s "$country_db" 2>/dev/null || echo 0)"; fi
-  if [ -s "$asn_db" ]; then asn_bytes="$(stat -c %s "$asn_db" 2>/dev/null || echo 0)"; fi
+  if [ -s "$country_db" ]; then country_bytes="$(file_size "$country_db")"; fi
+  if [ -s "$asn_db" ]; then asn_bytes="$(file_size "$asn_db")"; fi
   case "$country_bytes" in ''|*[!0-9]*) country_bytes=0 ;; esac
   case "$asn_bytes" in ''|*[!0-9]*) asn_bytes=0 ;; esac
   if [ -s "$country_db" ]; then
     if ! command -v mmdblookup >/dev/null 2>&1; then
       reason="mmdblookup missing"
     else
-      country_time="$(stat -c %Y "$country_db" 2>/dev/null || echo 0)"
+      country_time="$(file_mtime "$country_db")"
       case "$country_time" in ''|*[!0-9]*) country_time=0 ;; esac
       older_time="$country_time"
       if [ -s "$asn_db" ]; then
-        asn_time="$(stat -c %Y "$asn_db" 2>/dev/null || echo 0)"
+        asn_time="$(file_mtime "$asn_db")"
         case "$asn_time" in ''|*[!0-9]*) asn_time=0 ;; esac
         [ "$asn_time" -ge "$older_time" ] || older_time="$asn_time"
       fi

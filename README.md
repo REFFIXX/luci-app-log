@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/REFFIXX/luci-app-log/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v5.0.0-22d3ee?style=flat-square"></a>
+  <a href="https://github.com/REFFIXX/luci-app-log/releases/latest"><img alt="Release" src="https://img.shields.io/badge/release-v5.0.1-22d3ee?style=flat-square"></a>
   <img alt="OpenWrt" src="https://img.shields.io/badge/OpenWrt-25.12-00b5e2?style=flat-square">
   <img alt="Package" src="https://img.shields.io/badge/package-apk-0ea5e9?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-34d399?style=flat-square">
@@ -86,11 +86,11 @@ Use this when you want to inspect the files before `apk add`. Stay in one direct
 ```sh
 cd /tmp
 uclient-fetch -O reffix-libmaxminddb-openwrt-25.12.apk \
-  https://github.com/REFFIXX/luci-app-log/releases/download/v5.0.0/reffix-libmaxminddb-openwrt-25.12.apk
+  https://github.com/REFFIXX/luci-app-log/releases/download/v5.0.1/reffix-libmaxminddb-openwrt-25.12.apk
 uclient-fetch -O reffix-luci-app-log-viewer-openwrt-25.12.apk \
-  https://github.com/REFFIXX/luci-app-log/releases/download/v5.0.0/reffix-luci-app-log-viewer-openwrt-25.12.apk
+  https://github.com/REFFIXX/luci-app-log/releases/download/v5.0.1/reffix-luci-app-log-viewer-openwrt-25.12.apk
 uclient-fetch -O SHA256SUMS-openwrt-25.12.txt \
-  https://github.com/REFFIXX/luci-app-log/releases/download/v5.0.0/SHA256SUMS-openwrt-25.12.txt
+  https://github.com/REFFIXX/luci-app-log/releases/download/v5.0.1/SHA256SUMS-openwrt-25.12.txt
 sha256sum -c SHA256SUMS-openwrt-25.12.txt
 apk add --allow-untrusted \
   ./reffix-libmaxminddb-openwrt-25.12.apk \
@@ -100,7 +100,7 @@ apk add --allow-untrusted \
 
 `--allow-untrusted` is required because the APKs are not signed with the OpenWrt build key. The checksum file is the check. If `sha256sum` reports a mismatch, do not install the files.
 
-Current assets are on the [v5.0.0 release](https://github.com/REFFIXX/luci-app-log/releases/tag/v5.0.0). After a future release, take the three files from [Releases](https://github.com/REFFIXX/luci-app-log/releases/latest) and keep their names: the checksum file looks for those exact filenames.
+Current assets are on the [v5.0.1 release](https://github.com/REFFIXX/luci-app-log/releases/tag/v5.0.1). After a future release, take the three files from [Releases](https://github.com/REFFIXX/luci-app-log/releases/latest) and keep their names: the checksum file looks for those exact filenames.
 
 Log in again if the menu is missing, and hard-refresh the page.
 
@@ -135,7 +135,7 @@ make package/luci-app-log-viewer/compile V=s
 
 ## Upgrade
 
-**From 4.x.** Run the one-command installer again, or install the new APK over the old one. Then hard-refresh the page. Ports, the WAN zone, history, and GeoIP settings are kept. v5.0.0 does not change the config files.
+**From 4.x.** Run the one-command installer again, or install the new APK over the old one. Then hard-refresh the page. Ports, the WAN zone, history, and GeoIP settings are kept. v5.0.1 does not change the config files.
 
 **From 3.x.** The same installer is enough. On first start the package runs `/usr/sbin/log-viewer-migrate`, which:
 

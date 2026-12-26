@@ -64,6 +64,8 @@ new_env() {
 	cp "$SUPPORT/fake-nft" "$env_dir/bin/nft"
 	cp "$SUPPORT/fake-fw4" "$env_dir/bin/fw4"
 	cp "$SUPPORT/fake-fw4-init" "$env_dir/fw4-init"
+	cp "$SUPPORT/busybox-flock" "$env_dir/bin/flock"
+	chmod +x "$env_dir/bin/flock"
 	chmod +x "$env_dir/bin/uci" "$env_dir/bin/nft" "$env_dir/bin/fw4" "$env_dir/fw4-init"
 	export FAKE_UCI="$env_dir/uci"
 	export FAKE_NFT_DIR="$env_dir/nft"
@@ -87,6 +89,19 @@ uci_set() {
 
 watch_apply() { sh "$ROOT/root/usr/sbin/infra-port-watch" apply; }
 watch_get() { sh "$ROOT/root/usr/sbin/infra-port-watch" get; }
+
+# ------------------------------------------------------------- portability ---
+
+group "portability: scripts only use what OpenWrt's BusyBox ships"
+# These exist on a CI runner and not on the router, so a run here cannot tell.
+router_uses() { grep -rnE -- "$1" "$ROOT/root" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -q .; }
+router_avoids() { ! router_uses "$1"; }
+check "no stat(1)" router_avoids '(^|[^a-z_-])stat -'
+check "no timeout(1)" router_avoids '(^|[|&;(])[[:space:]]*timeout [0-9]'
+check "no flock -w" router_avoids 'flock .*-w'
+check "no find -delete" router_avoids 'find .*-delete'
+check "no keyed sort" router_avoids 'sort +-[a-z]*[kt]'
+check "no find -exec +" router_avoids 'find .*[{][}] [+]'
 
 # ------------------------------------------------------------------ watch ---
 
@@ -145,6 +160,38 @@ check "verdict status reports the mode" has "$env_dir/data/status.json" '"mode":
 check "verdict status reports confirmed verdicts" has "$env_dir/data/status.json" '"verdict":"confirmed"'
 check "verdict status reports the zone" has "$env_dir/data/status.json" '"wan_zone":"wan"'
 check "verdict status detects installed rules" has "$env_dir/data/status.json" '"installed":true'
+
+group "watch: unchanged rules are left alone, changed ones are applied once"
+new_env ensure
+uci_set infra-port-watch.main.mode verdict
+uci_set infra-port-watch.main.ports "22 443"
+watch_ensure() { sh "$ROOT/root/usr/sbin/infra-port-watch" ensure; }
+reloads() { wc -l < "$FAKE_FW4_INIT_LOG" | tr -d ' '; }
+check "ensure installs missing rules" watch_ensure
+check "the first ensure reloads once" equals "$(reloads)" "1"
+export FAKE_NFT_INSTALLED=1
+# The stand-in answers for every table; the probe table must not exist here.
+export FAKE_NFT_NO_PROBE=1
+check "ensure accepts active rules" watch_ensure
+check "active rules cause no reload" equals "$(reloads)" "1"
+check "ensure leaves no staging directory" equals "$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'log-viewer-verdict.*' 2>/dev/null | wc -l | tr -d ' ')" "0"
+uci_set infra-port-watch.main.ports "22 8443"
+check "ensure applies a changed port list" watch_ensure
+check "a changed list reloads once" equals "$(reloads)" "2"
+check "the live port set is emptied before the reload" has "$FAKE_NFT_DIR/calls" "flush set inet fw4 lv_watch_ports"
+check "the new list is written" has "$env_dir/include/table-pre/10-log-viewer.nft" "22, 8443"
+uci_set infra-port-watch.main.ports "9443"
+printf '#!/bin/sh\nexit 1\n' > "$env_dir/bin/fw4"
+check "a failed reload is reported" sh -c "! LOG_VIEWER_FW4_INIT=/nonexistent sh '$ROOT/root/usr/sbin/infra-port-watch' ensure"
+check "a failed reload refills the live port set" has "$FAKE_NFT_DIR/calls" "add element inet fw4 lv_watch_ports { 9443 }"
+cp "$SUPPORT/fake-fw4" "$env_dir/bin/fw4"
+check "ensure recovers after a failed reload" watch_ensure
+check "recovery reloads once" equals "$(reloads)" "3"
+uci_set infra-port-watch.main.enabled 0
+check "ensure honours a disabled watch" watch_ensure
+check "disabling reloads once" equals "$(reloads)" "4"
+check "disabling removes the include" file_missing "$env_dir/include/table-pre/10-log-viewer.nft"
+unset FAKE_NFT_NO_PROBE
 
 group "watch: a rejected ruleset changes nothing"
 new_env reject
@@ -253,7 +300,52 @@ check "clear removes the daily files" equals "$(cat "$H/data"/persist/firewall-*
 
 QUERY="$ROOT/root/usr/sbin/log-viewer-query"
 
+group "history: a running collector persists, shares the lock and stops at once"
+new_env follow
+F="$env_dir"
+LINE='INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=22 SYN'
+cat > "$F/bin/logread" <<EOF
+#!/bin/sh
+# Replays two lines, then stays attached like the real \`logread -f\`.
+[ "\$1" = -f ] || exit 0
+echo "Thu Dec 17 09:24:43 2026 kern.warn kernel: [1.0] $LINE"
+echo "Thu Dec 17 09:24:44 2026 kern.warn kernel: [2.0] $LINE"
+exec sleep 30
+EOF
+chmod +x "$F/bin/logread"
+export LOG_VIEWER_RING="$F/data/events.ring" LOG_VIEWER_STATUS="$F/data/events.status"
+export LOG_VIEWER_BUFFER="$F/data/buffer" LOG_VIEWER_STATE_DIR="$F/data"
+export LOG_VIEWER_PERSIST_DIR="$F/data/persist"
+persisted() { cat "$F/data"/persist/firewall-*.log 2>/dev/null | wc -l | tr -d ' '; }
+sh "$HISTORY" follow > /dev/null 2>&1 &
+COLLECTOR=$!
+sleep 1
+sh "$HISTORY" status > "$F/data/status.json" 2>/dev/null
+check "status flushes collected lines to disk" equals "$(persisted)" "2"
+check "status counts the ring" has "$F/data/status.json" '"count":2'
+sh "$HISTORY" clear > "$F/data/clear.json" 2>/dev/null
+check "clear works while the collector runs" equals "$?" "0"
+check "clear removes the persisted lines" equals "$(persisted)" "0"
+printf '%s\n' "Thu Dec 17 09:24:45 2026 kern.warn kernel: [3.0] $LINE" > "$F/data/buffer"
+CHILDREN=$(ps -o pid= --ppid "$COLLECTOR" 2>/dev/null | tr '\n' ' ')
+kill -TERM "$COLLECTOR"
+sleep 1
+check "SIGTERM stops the collector" file_missing "$F/data/history.pid"
+ALIVE=0
+for child in $CHILDREN; do kill -0 "$child" 2>/dev/null && ALIVE=$((ALIVE + 1)); done
+check "SIGTERM leaves no orphaned reader" equals "$ALIVE" "0"
+check "SIGTERM flushes the buffer" equals "$(persisted)" "1"
+kill -9 "$COLLECTOR" 2>/dev/null
+
+group "history: an unavailable disk does not fill the RAM"
+: > "$F/data/not-a-directory"
+awk 'BEGIN { for (i = 1; i <= 900; i++) print "line " i }' > "$F/data/buffer"
+LOG_VIEWER_PERSIST_DIR="$F/data/not-a-directory/x" sh "$HISTORY" status > /dev/null 2>&1
+check "the buffer is trimmed to the ring size" equals "$(wc -l < "$F/data/buffer" | tr -d ' ')" "500"
+check "the newest lines are kept" equals "$(tail -n 1 "$F/data/buffer")" "line 900"
+
 group "query: streaming filters, paging and field anchoring"
+new_env query
 Q="$env_dir/query"
 mkdir -p "$Q"
 cat > "$Q/ring" <<'EOF'
@@ -335,6 +427,38 @@ check "port sort still counts every match" has "$Q/newest-port.json" '"total":20
 check "port sort says the window was partial" has "$Q/newest-port.json" '"partial":true'
 LOG_VIEWER_RING="$Q/newest.ring" run_query --sort source --order desc --limit 1 > "$Q/newest-source.json" 2>/dev/null
 check "source sort keeps the newest address" has "$Q/newest-source.json" "203.0.113.50"
+
+# A 5,000-line ring that repeats the tail of a daily file.
+mkdir -p "$Q/disk"
+awk 'BEGIN { for (i = 1; i <= 6000; i++)
+  printf "Thu Dec 17 09:00:00 2026 kern.warn kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=22 ID=%d\n", i
+}' > "$Q/disk/firewall-2026-12-17.log"
+tail -n 5000 "$Q/disk/firewall-2026-12-17.log" > "$Q/big.ring"
+LOG_VIEWER_PERSIST=1 LOG_VIEWER_PERSIST_DIR="$Q/disk" LOG_VIEWER_RING="$Q/big.ring" \
+	run_query --limit 1 > "$Q/big.json" 2>/dev/null
+check "the largest ring is still de-duplicated against the disk" has "$Q/big.json" '"total":6000'
+
+# The age limit applies to lines, not to whole files.
+NOW=$(date +%s)
+for hours in 1 23 25 40; do
+	printf '%s kern.warn kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.%s DST=192.0.2.1 PROTO=TCP DPT=22\n' \
+		"$(LC_ALL=C date -d "@$((NOW - hours * 3600))" '+%a %b %e %H:%M:%S %Y')" "$hours"
+done > "$Q/days.ring"
+LOG_VIEWER_RING="$Q/days.ring" run_query --days 1 > "$Q/days1.json" 2>/dev/null
+check "one day keeps only the last 24 hours" has "$Q/days1.json" '"total":2'
+check "one day keeps the 23-hour-old line" has "$Q/days1.json" 'SRC=203.0.113.23 '
+LOG_VIEWER_RING="$Q/days.ring" run_query --days 2 > "$Q/days2.json" 2>/dev/null
+check "two days keep all four lines" has "$Q/days2.json" '"total":4'
+
+# Equal sort keys: newest first, whatever the weekday or direction.
+cat > "$Q/ties.ring" <<'EOF'
+Wed Dec 16 09:00:00 2026 kern.warn kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=22 OLD
+Thu Dec 17 09:00:00 2026 kern.warn kernel: INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=22 NEW
+EOF
+for direction in asc desc; do
+	LOG_VIEWER_RING="$Q/ties.ring" run_query --sort port --order "$direction" --limit 1 > "$Q/ties.json" 2>/dev/null
+	check "$direction port sort lists the newest tie first" has "$Q/ties.json" "DPT=22 NEW"
+done
 export LOG_VIEWER_RING="$Q/ring"
 
 check "queries leave no temporary directory behind" equals "$(find "$Q" -maxdepth 1 -name 'log-viewer-query.*' | wc -l | tr -d ' ')" "0"

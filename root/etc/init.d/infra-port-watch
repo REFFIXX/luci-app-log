@@ -4,24 +4,31 @@
 
 # Re-apply the nftables watch rules. fw4 keeps the verdict includes across its
 # own reloads, so this only has to run on boot, on WAN ifup, and after a
-# configuration change.
+# configuration change. `ensure` does nothing when the live rules already match.
 
 START=99
 STOP=10
 
 start() {
-	/usr/sbin/infra-port-watch apply
+	/usr/sbin/infra-port-watch ensure
 }
 
 stop() {
 	/usr/sbin/infra-port-watch remove
 }
 
-reload() {
-	/usr/sbin/infra-port-watch apply
+# Keep the generated includes across a reboot: fw4 loads them with the firewall,
+# and deleting them would cost a flash write on every shutdown and boot.
+shutdown() {
+	return 0
 }
 
+reload() {
+	start
+}
+
+# Applying replaces the previous rules, so a separate stop would only add a
+# second firewall reload.
 restart() {
-	stop
 	start
 }

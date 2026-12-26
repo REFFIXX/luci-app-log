@@ -6,13 +6,15 @@ const test = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../htdocs/luci-static/resources/view/log-viewer/firewall.js'), 'utf8');
 const css = fs.readFileSync(path.join(__dirname, '../htdocs/luci-static/resources/log-viewer/firewall.css'), 'utf8');
 
-function extract(name) {
+function extract(name, prelude = '') {
   const start = source.indexOf(`function ${name}(`);
   assert.ok(start >= 0, `${name} must be a top-level function`);
   const next = source.indexOf('\nfunction ', start + 1);
   const body = source.slice(start, next === -1 ? source.length : next);
-  return new Function(`${body}\nreturn ${name};`)();
+  return new Function(`${prelude}\n${body}\nreturn ${name};`)();
 }
+
+const flagOnSource = extract('flagOn').toString();
 
 test('GeoIP batches stay under the rpcd argument limit', () => {
   const geoBatchChunks = extract('geoBatchChunks');
@@ -31,15 +33,15 @@ test('positive GeoIP hits are remembered and misses are not kept for a week', ()
   const readGeoMemory = extract('readGeoMemory');
   const writeGeoMemory = extract('writeGeoMemory');
   const now = Date.UTC(2026, 9, 31, 5, 0, 0);
-  let store = writeGeoMemory({}, '203.0.113.8', {
+  let store = writeGeoMemory({}, {'203.0.113.8': {
     country_code: 'DE', country_name: 'Germany', asn_organization: 'Example'
-  }, now, 2);
-  store = writeGeoMemory(store, '198.51.100.9', {
+  }}, now, 2);
+  store = writeGeoMemory(store, {'198.51.100.9': {
     country_code: 'US', country_name: 'United States', asn_organization: 'Other'
-  }, now + 1000, 2);
-  store = writeGeoMemory(store, '192.0.2.10', {
+  }}, now + 1000, 2);
+  store = writeGeoMemory(store, {'192.0.2.10': {
     country_code: 'JP', country_name: 'Japan', asn_organization: 'Third'
-  }, now + 2000, 2);
+  }}, now + 2000, 2);
   assert.equal(store['203.0.113.8'], undefined);
   assert.equal(store['192.0.2.10'].country_code, 'JP');
   const loaded = readGeoMemory(JSON.stringify(store), now + 2000 + 6 * 86400000, 7 * 86400000);
@@ -296,15 +298,54 @@ test('empty or malformed watch status is treated as unavailable', () => {
   assert.match(source, /if \(!updated\) throw new Error/);
   assert.match(source, /if \(!imported\) throw new Error/);
 
-  const watchEnabled = extract('watchEnabled');
+  const watchEnabled = extract('watchEnabled', flagOnSource);
   assert.equal(watchEnabled(null), true);
   assert.equal(watchEnabled({enabled: false}), false);
   assert.equal(watchEnabled({enabled: 0}), false);
   assert.equal(watchEnabled({enabled: '0'}), false);
   assert.equal(watchEnabled({enabled: true}), true);
 
-  const watchInstalled = extract('watchInstalled');
+  const watchInstalled = extract('watchInstalled', flagOnSource);
   assert.equal(watchInstalled(null), false);
   assert.equal(watchInstalled({installed: false}), false);
   assert.equal(watchInstalled({installed: true}), true);
+});
+
+test('an event read from the ring and over ubus has one identity', () => {
+  const eventKey = extract('eventKey');
+  const packet = '[ 12.345] INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=22 SYN ID=7';
+  const ubus = `Thu Dec 17 09:24:43 2026 ${packet}`;
+  assert.equal(eventKey(`Thu Dec 17 09:24:43 2026 kern.warn kernel: ${packet}`), eventKey(ubus));
+  assert.equal(eventKey(`Thu Dec 17 09:24:43 2026 kernel: ${packet}`), eventKey(ubus));
+  assert.equal(eventKey(`Thu Dec  7 09:24:43 2026 kern.warn kernel: ${packet}`),
+    eventKey(`Thu Dec  7 09:24:43 2026 ${packet}`));
+  assert.notEqual(eventKey(ubus), eventKey(ubus.replace('09:24:43', '09:24:44')));
+  assert.notEqual(eventKey(ubus), eventKey(ubus.replace('ID=7', 'ID=8')));
+  assert.match(source, /merged\.set\(eventKey\(event\.rawLine\), event\)/);
+});
+
+test('router flags survive as true/false and as 1/0', () => {
+  const flagOn = extract('flagOn');
+  [true, 1, '1'].forEach(value => assert.equal(flagOn(value, false), true));
+  [false, 0, '0'].forEach(value => assert.equal(flagOn(value, true), false));
+  assert.equal(flagOn(undefined, true), true);
+  assert.equal(flagOn(null, false), false);
+  // Adding a port used to rewrite both flags because it only compared 1/0.
+  assert.doesNotMatch(source, /(?:log_other_ports|ipv6) === /);
+});
+
+test('the history pager stops where the router query stops', () => {
+  const historyReachable = extract('historyReachable', 'const HISTORY_MAX_OFFSET = 20000, HISTORY_SORT_MAX = 2000;');
+  assert.equal(historyReachable(150, 100, false), 150);
+  assert.equal(historyReachable(90000, 100, false), 20100);
+  assert.equal(historyReachable(90000, 100, true), 2000);
+  const query = fs.readFileSync(path.join(__dirname, '../root/usr/sbin/log-viewer-query'), 'utf8');
+  assert.match(query, /^SORT_MAX=2000$/m);
+  assert.match(query, /^MAX_OFFSET=20000$/m);
+});
+
+test('GeoIP considers every loaded source and stores a batch once', () => {
+  assert.match(source, /this\.enrich\(this\.events\)\.then/);
+  const remember = source.slice(source.indexOf('  rememberGeo:'), source.indexOf('  enrich: async'));
+  assert.equal(remember.split('localStorage.setItem').length - 1, 1);
 });

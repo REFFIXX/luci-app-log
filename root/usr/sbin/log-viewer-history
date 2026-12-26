@@ -87,16 +87,37 @@ lock_take() {
     return 0
   fi
   command -v flock >/dev/null 2>&1 || { LOCK_HELD=1; return 0; }
-  flock -w "$wait_for" 9 2>/dev/null || return 1
+  # BusyBox flock has no -w, so wait by retrying the non-blocking form.
+  while ! flock -n 9 2>/dev/null; do
+    if [ "$wait_for" -le 0 ]; then
+      exec 9>&-
+      return 1
+    fi
+    wait_for=$((wait_for - 1))
+    sleep 1
+  done
   LOCK_HELD=1
   return 0
+}
+
+lock_release() {
+  [ "$LOCK_HELD" = 1 ] || return 0
+  # Unlock explicitly: a child that inherited the descriptor would otherwise
+  # keep the lock after this shell closed its own copy.
+  if command -v flock >/dev/null 2>&1; then flock -u 9 2>/dev/null || true; fi
+  exec 9>&-
+  LOCK_HELD=0
 }
 
 pid_running() {
   [ -f "$PID_FILE" ] || return 1
   pid="$(cat "$PID_FILE" 2>/dev/null || true)"
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-  kill -0 "$pid" 2>/dev/null
+  kill -0 "$pid" 2>/dev/null || return 1
+  # A crashed collector leaves its pid behind; do not mistake an unrelated
+  # process that reused the number for a running collector.
+  [ -r "/proc/$pid/cmdline" ] || return 0
+  grep -q log-viewer-history "/proc/$pid/cmdline" 2>/dev/null
 }
 
 read_log() {
@@ -113,15 +134,15 @@ read_log() {
   return 0
 }
 
+# Runs as a background job, so `exec` makes the job's pid logread's own pid and
+# stop_follow can end it directly.
 follow_log() {
   if command -v logread >/dev/null 2>&1; then
-    logread -f 2>/dev/null || true
-    return 0
+    exec logread -f 2>/dev/null
   fi
   for bin in /sbin/logread /usr/sbin/logread /usr/libexec/logread-ubox; do
     if [ -x "$bin" ]; then
-      "$bin" -f 2>/dev/null || true
-      return 0
+      exec "$bin" -f 2>/dev/null
     fi
   done
   return 0
@@ -223,7 +244,7 @@ prune_persist() {
   fi
   printf '%s\n' "$stamp" > "$PRUNE_STAMP" 2>/dev/null || true
   if [ "$PERSIST_DAYS" -gt 0 ]; then
-    find "$PERSIST_DIR" -type f -name 'firewall-*.log' -mtime +"$PERSIST_DAYS" -delete 2>/dev/null || true
+    find "$PERSIST_DIR" -type f -name 'firewall-*.log' -mtime +"$PERSIST_DAYS" -exec rm -f {} \; 2>/dev/null || true
   fi
   max_kb=$((PERSIST_MAX_MB * 1024))
   if [ "$max_kb" -gt 0 ]; then
@@ -242,8 +263,20 @@ prune_persist() {
 flush_persist() {
   [ "$PERSIST_ENABLED" = 1 ] || return 0
   [ -s "$BUFFER" ] || return 0
+  # Give the lock back unless the caller already held it.
+  lock_was_held="$LOCK_HELD"
   lock_take 5 || return 0
-  refresh_persist_file || return 0
+  flush_locked || true
+  [ "$lock_was_held" = 1 ] || lock_release
+}
+
+flush_locked() {
+  if ! refresh_persist_file; then
+    # The disk is gone. Keep only the newest lines, or the buffer fills the RAM.
+    tail -n "$CAP" "$BUFFER" > "$BUFFER.trim.$$" 2>/dev/null &&
+      mv "$BUFFER.trim.$$" "$BUFFER"
+    return 0
+  fi
   flushing="${BUFFER}.flush.$$"
   mv "$BUFFER" "$flushing" 2>/dev/null || return 0
   cat "$flushing" >> "$PERSIST_FILE" 2>/dev/null || true
@@ -323,16 +356,66 @@ clear_all() {
   lock_take 10 || { echo 'history is busy, retry shortly' >&2; return 1; }
   rm -f "$RING" "$BUFFER"
   if [ -d "$PERSIST_DIR" ]; then
-    find "$PERSIST_DIR" -type f -name 'firewall-*.log' -delete 2>/dev/null || true
+    find "$PERSIST_DIR" -type f -name 'firewall-*.log' -exec rm -f {} \; 2>/dev/null || true
   fi
   rm -f "$STATS_FILE" "$PRUNE_STAMP"
   write_stats
   status
 }
 
+# Up to 5.0.0 a stopped collector left its reader running, reparented to init.
+# After an upgrade that reader would write every event a second time.
+stop_orphans() {
+  for proc in /proc/[0-9]*; do
+    pid="${proc#/proc/}"
+    [ "$pid" != "$$" ] || continue
+    grep -q '^PPid:[[:space:]]*1$' "$proc/status" 2>/dev/null || continue
+    case "$(tr '\000' ' ' < "$proc/cmdline" 2>/dev/null || true)" in
+      *"log-viewer-history follow "*) kill "$pid" 2>/dev/null || true ;;
+    esac
+  done
+}
+
+LOG_PID=
+COLLECT_PID=
+FIFO=
+
+# Ending logread closes the pipe, so the reader drains what is left and exits.
+stop_follow() {
+  if [ -n "$LOG_PID" ]; then kill "$LOG_PID" 2>/dev/null || true; fi
+  if [ -n "$COLLECT_PID" ]; then wait "$COLLECT_PID" 2>/dev/null || true; fi
+  if [ -n "$FIFO" ]; then rm -f "$FIFO"; fi
+  LOG_PID=
+  COLLECT_PID=
+}
+
+shutdown_follow() {
+  trap '' INT TERM
+  stop_follow
+  flush_persist 2>/dev/null || true
+  write_status 2>/dev/null || true
+  rm -f "$PID_FILE"
+  exit 0
+}
+
+collect_lines() {
+  count=0
+  while IFS= read -r line; do
+    is_firewall_line "$line" || continue
+    printf '%s\n' "$line" >> "$RING"
+    append_persist "$line"
+    count=$((count + 1))
+    if [ "$count" -ge 50 ]; then
+      trim_ring
+      count=0
+    fi
+  done
+}
+
 follow() {
   load_config
-  refresh_persist_file
+  # An unavailable disk must not stop the RAM ring from being collected.
+  refresh_persist_file || echo 'history directory is unavailable; keeping events in memory only' >&2
   # The ring only has to be rebuilt after a reboot; on a restart it already
   # holds the recent history and re-reading logread would duplicate lines.
   if [ -s "$RING" ]; then
@@ -344,19 +427,18 @@ follow() {
   failures=0
   while true; do
     started="$(date +%s)"
-    follow_log | {
-      count=0
-      while IFS= read -r line; do
-        is_firewall_line "$line" || continue
-        printf '%s\n' "$line" >> "$RING"
-        append_persist "$line"
-        count=$((count + 1))
-        if [ "$count" -ge 50 ]; then
-          trim_ring
-          count=0
-        fi
-      done
-    }
+    # A shell runs its traps only after a foreground pipeline ends, and
+    # `logread -f` never ends. Both sides run in the background and `wait` is
+    # interruptible, so a service stop is handled at once.
+    FIFO="$STATE_DIR/history.fifo"
+    rm -f "$FIFO"
+    mkfifo "$FIFO" || return 1
+    follow_log > "$FIFO" &
+    LOG_PID=$!
+    (trap '' INT TERM; collect_lines) < "$FIFO" &
+    COLLECT_PID=$!
+    wait "$COLLECT_PID" || true
+    stop_follow
     flush_persist
     trim_ring
     elapsed=$(( $(date +%s) - started ))
@@ -422,8 +504,10 @@ case "${1:-}" in
       echo 'another collector is already running' >&2
       exit 0
     fi
+    stop_orphans
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
     printf '%s\n' "$$" > "$PID_FILE" 2>/dev/null || true
-    trap 'flush_persist 2>/dev/null; write_status 2>/dev/null; rm -f "$PID_FILE"; exit 0' INT TERM
+    trap shutdown_follow INT TERM
     follow
     ;;
   configure)

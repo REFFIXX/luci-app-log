@@ -1,5 +1,65 @@
 # Changelog
 
+## v5.0.1 (2026-12-26)
+
+Fixes for problems that only show on a real router. The test suite ran against
+GNU tools; OpenWrt's BusyBox has no `flock -w`,
+`find -delete`, `sort -k`, `stat` or `timeout`.
+
+### Installer
+
+- The installer and the package metadata pointed at the repository's previous
+  owner name. It only worked through GitHub's rename redirect, which ends as
+  soon as someone else registers that name. They now use `REFFIXX/luci-app-log`.
+
+### Router history
+
+- Persistent disk history never wrote a file and **Clear router history** always
+  answered "history is busy", because every lock attempt used `flock -w`.
+- Clearing the history and the retention limit in days never deleted a daily
+  file, because they used `find -delete`.
+- The lock is released after each flush. The collector would have kept it.
+- Stopping or reconfiguring the service takes effect at once and saves buffered
+  lines. The collector used to ignore SIGTERM and leave its `logread` running.
+- An unavailable history directory no longer stops the memory ring.
+- A ring above 3,000 lines was counted twice against the daily files.
+- "Last 24 hours", 7 and 30 days filter by event time instead of by file.
+- Sorting by source or port returned no usable result on a router, because
+  BusyBox `sort` has no keys. Events with the same key are listed newest first.
+- The pager stops at the last page the router can serve. Past 20,000 events it
+  used to show the first page again.
+
+### WAN watch
+
+- A port taken off the watch list stayed active until a reboot, because a
+  firewall reload keeps the contents of a named set.
+
+### Page
+
+- An event present in both the live log and the router ring was listed and
+  counted twice, because the two sources format the line differently.
+- Adding a port from an event switched off other-port sampling and switched IPv6
+  back on. Exporting settings changed both flags the same way.
+- Country and ASN cover every loaded source, looked up in batches of 120.
+  Only the newest 60 events were considered.
+- GeoIP database age and size are reported again. Updating the databases also
+  refreshes addresses the browser had remembered.
+- A relative time window keeps moving when no new line arrives.
+- New: **Search router history** in the source panel opens the stored events of
+  that address.
+
+### Performance
+
+- Filtered history queries no longer build a regular expression per field.
+- The WAN watch leaves the firewall alone at boot and on a WAN reconnect when
+  its rules are already active, and saving settings reloads it once, not twice.
+- The router ring is parsed only when it changed, and the GeoIP browser cache is
+  written once per batch.
+
+### Release pipeline
+
+- Packages are built only after the full validation has passed.
+
 ## v5.0.0 (2026-12-17)
 
 History you can page, and GeoIP for the IPv6 the watcher already logs.

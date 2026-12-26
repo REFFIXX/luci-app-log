@@ -10,6 +10,10 @@ const WATCH_CONFIG_TTL_MS = 60000;
 const GEO_MEMORY_MAX = 400;
 const GEO_MEMORY_MS = 7 * 86400000;
 const GEO_BATCH_BYTES = 900;
+const GEO_LOOKUPS_PER_REFRESH = 120;
+// Limits of log-viewer-query: the deepest offset, and the sort window.
+const HISTORY_MAX_OFFSET = 20000;
+const HISTORY_SORT_MAX = 2000;
 
 function geoBatchChunks(addresses, maxArgsBytes) {
   const chunks = [];
@@ -50,14 +54,18 @@ function readGeoMemory(raw, now, maxAgeMs) {
   return fresh;
 }
 
-function writeGeoMemory(store, ip, record, now, maxEntries) {
+// `records` maps an address to its lookup result.
+function writeGeoMemory(store, records, now, maxEntries) {
   const next = Object.assign({}, store);
-  next[ip] = {
-    country_code: record && record.country_code || '',
-    country_name: record && record.country_name || '',
-    asn_organization: record && record.asn_organization || '',
-    at: now
-  };
+  Object.keys(records).forEach(ip => {
+    const record = records[ip];
+    next[ip] = {
+      country_code: record && record.country_code || '',
+      country_name: record && record.country_name || '',
+      asn_organization: record && record.asn_organization || '',
+      at: now
+    };
+  });
   const keys = Object.keys(next).sort((a, b) => (next[a].at || 0) - (next[b].at || 0));
   while (keys.length > maxEntries) delete next[keys.shift()];
   return next;
@@ -107,12 +115,31 @@ function parseWatchConfig(raw) {
   }
 }
 
+// The router reports flags as true/false, UCI and older settings files as 1/0.
+function flagOn(value, fallback) {
+  if (value == null || value === '') return !!fallback;
+  return value === true || value === 1 || value === '1';
+}
+
 function watchEnabled(config) {
-  return !config || !(config.enabled === false || config.enabled === 0 || config.enabled === '0');
+  return !config || flagOn(config.enabled, true);
 }
 
 function watchInstalled(config) {
-  return !!config && (config.installed === true || config.installed === 1 || config.installed === '1');
+  return !!config && flagOn(config.installed, false);
+}
+
+// The same packet reads "<time> kern.warn kernel: [..] X" in the router ring
+// (logread) and "<time> [..] X" over ubus. Compare events without that prefix,
+// or every event present in both is listed and counted twice.
+function eventKey(line) {
+  return String(line || '').replace(
+    /^((?:[A-Z][a-z]{2}\s+)?[A-Z][a-z]{2}\s+\d{1,2}\s+[\d:]{8}\s+\d{4})\s+(?:[a-z0-9]+\.[a-z]+\s+)?(?:kernel:\s+)?/, '$1 ');
+}
+
+// How many stored events the pager can actually reach.
+function historyReachable(total, limit, partial) {
+  return Math.min(total, partial ? HISTORY_SORT_MAX : HISTORY_MAX_OFFSET + limit);
 }
 
 function insightFilterText(source, port, timeline) {
@@ -503,6 +530,8 @@ return view.extend({
   routerHistorySyncedAt: 0,
   routerHistoryStatus: null,
   lastRingData: null,
+  ringEvents: [],
+  ringOffset: null,
   lastCollectedAt: 0,
   lastRawData: null,
   geoStatus: null,
@@ -889,9 +918,9 @@ return view.extend({
         mode: this.watchConfig.mode === 'probe' ? 'probe' : 'verdict',
         wan_zone: this.watchConfig.wan_zone || 'wan',
         wan_interface: this.watchConfig.wan_interface || 'auto',
-        ipv6: this.watchConfig.ipv6 === 0 || this.watchConfig.ipv6 === '0' ? 0 : 1,
+        ipv6: flagOn(this.watchConfig.ipv6, true) ? 1 : 0,
         ports: this.watchConfig.ports || '',
-        log_other_ports: this.watchConfig.log_other_ports === 1 || this.watchConfig.log_other_ports === '1' ? 1 : 0
+        log_other_ports: flagOn(this.watchConfig.log_other_ports, false) ? 1 : 0
       } : null,
       browser: {
         exposedPorts: this.exposedPorts,
@@ -950,8 +979,8 @@ return view.extend({
             if (watcher) {
               const raw = await fs.exec_direct('/usr/sbin/infra-port-watch-config', ['set', watcher.enabled ? '1' : '0',
                 watcher.mode || 'verdict', watcher.wan_zone || 'wan', watcher.wan_interface,
-                watcher.ipv6 === 0 || watcher.ipv6 === '0' || watcher.ipv6 === false ? '0' : '1',
-                watcher.log_other_ports ? '1' : '0', watcher.ports], 'text');
+                flagOn(watcher.ipv6, true) ? '1' : '0',
+                flagOn(watcher.log_other_ports, false) ? '1' : '0', watcher.ports], 'text');
               const imported = parseWatchConfig(raw);
               if (!imported) throw new Error(_('The router did not confirm the imported settings.'));
               this.watchConfig = imported;
@@ -1126,13 +1155,13 @@ return view.extend({
     ], 'fw-modal', 'fw-history-settings-modal');
   },
 
-  openServerHistory: async function() {
+  openServerHistory: async function(sourceIp) {
     let status = null;
     try { status = parseWatchConfig(await fs.exec_direct('/usr/sbin/log-viewer-history', ['status'], 'text')); }
     catch (e) {}
     const state = {
       offset: 0, limit: 100, total: 0, events: [], sort: 'time', order: 'desc',
-      verdict: 'all', protocol: 'all', port: '', source: '', search: '', days: 0
+      verdict: 'all', protocol: 'all', port: '', source: sourceIp || '', search: '', days: 0
     };
     const search = E('input', {class: 'cbi-input-text', type: 'search', placeholder: _('Search stored lines…'), 'aria-label': _('Search router history')});
     const verdict = E('select', {class: 'cbi-input-select', 'aria-label': _('Filter stored events by verdict')}, [
@@ -1160,6 +1189,11 @@ return view.extend({
       E('option', {value: 'source'}, _('Source')),
       E('option', {value: 'port'}, _('Port'))
     ]);
+    const sourceChip = E('button', {class: 'fw-chip active', type: 'button', hidden: !state.source, click: () => {
+      state.source = '';
+      sourceChip.hidden = true;
+      reload();
+    }}, _('Source ') + state.source + ' ✕');
     const order = E('select', {class: 'cbi-input-select', 'aria-label': _('Sort direction')}, [
       E('option', {value: 'desc'}, _('Descending')),
       E('option', {value: 'asc'}, _('Ascending'))
@@ -1183,7 +1217,9 @@ return view.extend({
       state.offset += state.limit;
       load();
     }}, _('Next'));
+    let request = 0;
     const load = async () => {
+      const current = ++request;
       error.hidden = true;
       const args = ['--limit', String(state.limit), '--offset', String(state.offset),
         '--sort', state.sort, '--order', state.order, '--verdict', state.verdict,
@@ -1194,6 +1230,8 @@ return view.extend({
       if (state.search) args.push('--search', state.search);
       try {
         const raw = await fs.exec_direct('/usr/sbin/log-viewer-query', args, 'text');
+        // A slower answer to an earlier filter must not replace this one.
+        if (current !== request) return;
         const data = JSON.parse(raw || '{}');
         state.total = Number(data.total) || 0;
         state.events = (Array.isArray(data.lines) ? data.lines : [])
@@ -1211,10 +1249,11 @@ return view.extend({
             _(' of ') + state.total + (data.partial ? ' · ' + _('sorted the most recent 2,000 matches') : '')
           : _('No stored events match these filters.');
         prev.disabled = state.offset <= 0;
-        next.disabled = state.offset + state.limit >= state.total;
-        this.enrich(state.events).then(() => { if (tbody.isConnected) render(); }).catch(() => {});
+        next.disabled = state.offset + state.limit >= historyReachable(state.total, state.limit, data.partial === true);
+        this.enrich(state.events).then(() => { if (current === request && tbody.isConnected) render(); }).catch(() => {});
       }
       catch (e) {
+        if (current !== request) return;
         error.textContent = _('Could not read router history: ') + (e.message || e);
         error.hidden = false;
         tbody.innerHTML = '';
@@ -1253,6 +1292,7 @@ return view.extend({
         ? _('Disk history enabled · ') + (status.persist_files || 0) + _(' files · ') + (status.persist_kb || 0) + ' KB'
         : _('Disk history is off; this searches the router memory ring only.')),
       E('div', {class: 'fw-history-controls'}, [search, verdict, protocol, port, days, sort, order]),
+      sourceChip,
       E('div', {class: 'fw-tablewrap fw-history-tablewrap'}, table),
       E('div', {class: 'fw-history-pager'}, [
         counter,
@@ -1274,7 +1314,7 @@ return view.extend({
     const zoneValue = config && typeof config.wan_zone === 'string' && config.wan_zone ? config.wan_zone : 'wan';
     const wanValue = config && typeof config.wan_interface === 'string' && config.wan_interface ? config.wan_interface : 'auto';
     const portValue = config && typeof config.ports === 'string' ? config.ports : '';
-    const ipv6Value = !config || !(config.ipv6 === false || config.ipv6 === 0 || config.ipv6 === '0');
+    const ipv6Value = !config || flagOn(config.ipv6, true);
 
     const watching = E('input', {type: 'checkbox'});
     watching.checked = enabledValue;
@@ -1288,7 +1328,7 @@ return view.extend({
     const ipv6 = E('input', {type: 'checkbox'});
     ipv6.checked = ipv6Value;
     const otherSample = E('input', {type: 'checkbox'});
-    otherSample.checked = !!(config && (config.log_other_ports === 1 || config.log_other_ports === '1' || config.log_other_ports === true));
+    otherSample.checked = !!config && flagOn(config.log_other_ports, false);
     const watchPorts = E('textarea', {class: 'cbi-input-text fw-port-list', rows: 7, placeholder: _('One port per line, or separated by commas/spaces'), value: portValue});
     const ports = E('textarea', {class: 'cbi-input-text fw-port-list', rows: 5, placeholder: _('8096 = Jellyfin\n8920 = Jellyfin HTTPS')});
     ports.value = Object.entries(this.exposedPorts).map(([port, label]) => port + ' = ' + label).join('\n');
@@ -1486,10 +1526,10 @@ return view.extend({
     }
     try {
       const enabled = watchEnabled(config) ? '1' : '0';
-      const other = config.log_other_ports === 1 || config.log_other_ports === '1' ? '1' : '0';
+      const other = flagOn(config.log_other_ports, false) ? '1' : '0';
       const raw = await fs.exec_direct('/usr/sbin/infra-port-watch-config', [
         'set', enabled, config.mode || 'verdict', config.wan_zone || 'wan',
-        config.wan_interface || 'auto', config.ipv6 === 0 || config.ipv6 === '0' ? '0' : '1', other, next.ports
+        config.wan_interface || 'auto', flagOn(config.ipv6, true) ? '1' : '0', other, next.ports
       ], 'text');
       const updated = parseWatchConfig(raw);
       if (!updated) throw new Error(_('The router did not confirm the port change.'));
@@ -1561,9 +1601,12 @@ return view.extend({
         throw new Error(_('The update finished, but the databases are still unavailable.'));
       finished = true;
       // Addresses that missed before the update are cached as empty for five
-      // minutes; drop those entries and resolve them against the new files.
+      // minutes, and hits for a week; resolve both against the new files.
       this.geoCache = {};
       this.geoCacheAt = {};
+      this.geoMemory = {};
+      try { localStorage.removeItem('reffix-log-viewer.geo-cache'); }
+      catch (e) {}
       this.geoLookupError = '';
       this.geoErrorNotified = false;
       const sizes = [];
@@ -1670,7 +1713,7 @@ return view.extend({
       '<small>' + item.sources.size + ' source IPs · based on local GeoIP matches</small></li>',
       this.geoStatus && this.geoStatus.available === false
         ? _('GeoIP is off; update the databases in Settings → Files.')
-        : _('No ASN data yet. GeoIP enrichment checks up to 60 unique recent sources.'));
+        : _('No ASN data yet. GeoIP lookups run after the log is drawn.'));
 
     const timelineEvents = events.filter(event => Number.isFinite(event.timestampMs));
     const latestTime = this.routerNowMs();
@@ -1745,18 +1788,23 @@ return view.extend({
 
 
 
-  rememberGeo: function(ip, record) {
-    const hit = record && (record.country_code || record.country_name || record.asn_organization);
-    this.geoCache[ip] = hit ? record : (record || {});
-    this.geoCacheAt[ip] = Date.now();
-    if (!hit) return;
-    this.geoMemory = writeGeoMemory(this.geoMemory, ip, record, Date.now(), GEO_MEMORY_MAX);
+  // Takes a whole batch, so browser storage is written once per batch.
+  rememberGeo: function(records) {
+    const hits = {};
+    Object.keys(records).forEach(ip => {
+      const record = records[ip] || {};
+      this.geoCache[ip] = record;
+      this.geoCacheAt[ip] = Date.now();
+      if (record.country_code || record.country_name || record.asn_organization) hits[ip] = record;
+    });
+    if (!Object.keys(hits).length) return;
+    this.geoMemory = writeGeoMemory(this.geoMemory, hits, Date.now(), GEO_MEMORY_MAX);
     try { localStorage.setItem('reffix-log-viewer.geo-cache', JSON.stringify(this.geoMemory)); }
     catch (e) {}
   },
 
   enrich: async function(events) {
-    const addresses = [...new Set(events.map(e => e.source).filter(isPublic))].slice(0, 60);
+    const addresses = [...new Set(events.map(e => e.source).filter(isPublic))];
     const pending = [];
     let lookupError = '';
     addresses.forEach(ip => {
@@ -1771,21 +1819,24 @@ return view.extend({
         return;
       pending.push(ip);
     });
-    const chunks = geoBatchChunks(pending, GEO_BATCH_BYTES);
+    // Known addresses cost nothing, so only real lookups count against the limit.
+    const chunks = geoBatchChunks(pending.slice(0, GEO_LOOKUPS_PER_REFRESH), GEO_BATCH_BYTES);
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
       try {
         const raw = await fs.exec_direct('/usr/bin/flint4-geoip', ['--batch'].concat(chunk), 'text');
         const byIp = parseGeoBatch(raw);
+        const records = {};
         chunk.forEach(ip => {
           const row = byIp.get(ip);
           if (row && row.error) lookupError = String(row.error);
-          this.rememberGeo(ip, row && !row.error ? row : {});
+          records[ip] = row && !row.error ? row : {};
         });
+        this.rememberGeo(records);
       }
       catch (e) {
         lookupError = e.message || String(e);
-        chunk.forEach(ip => this.rememberGeo(ip, {}));
+        this.rememberGeo(Object.fromEntries(chunk.map(ip => [ip, {}])));
       }
     }
     if (lookupError && lookupError !== this.geoLookupError) {
@@ -1796,6 +1847,8 @@ return view.extend({
         ui.addNotification(null, E('p', _('GeoIP lookups are failing: ') + lookupError), 'warning');
       }
     }
+    // True when another batch is waiting; a failing lookup is not repeated.
+    return !lookupError && pending.length > GEO_LOOKUPS_PER_REFRESH;
   },
 
   readRouterRing: async function() {
@@ -1870,10 +1923,15 @@ return view.extend({
     const ringChanged = ringText !== this.lastRingData;
     this.lastRingData = ringText;
     const ringOffset = this.watchConfig && this.watchConfig.router_offset;
-    const ringEvents = String(ringText || '').split('\n').filter(Boolean)
-      .map((line, index) => parseLine(line, index + 1, ringOffset))
-      .filter(Boolean)
-      .map(event => this.applyTrafficContext(this.applyPolicy(event)));
+    if (ringChanged || ringOffset !== this.ringOffset) {
+      this.ringOffset = ringOffset;
+      this.ringEvents = String(ringText || '').split('\n').filter(Boolean)
+        .map((line, index) => parseLine(line, index + 1, ringOffset))
+        .filter(Boolean)
+        .map(event => this.applyPolicy(event));
+    }
+    const ringEvents = this.ringEvents;
+    ringEvents.forEach(event => this.applyTrafficContext(event));
     if (this.historyRetention !== 'off' && (changed || this.historyNeedsReload)) {
       try {
         const historyDelta = changed ? this.newLiveEvents : (this.historySeedPending ? this.liveEvents : []);
@@ -1895,7 +1953,7 @@ return view.extend({
         const merged = new Map();
         historical.concat(this.liveEvents).forEach((event, index) => {
           event.id = index + 1;
-          merged.set(event.rawLine, event);
+          merged.set(eventKey(event.rawLine), event);
         });
         this.events = [...merged.values()].sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0)).slice(0, 10000);
         this.historyStatusText.textContent = _('Browser-local history: ') + this.historyCache.size + _(' stored events · max 10,000');
@@ -1912,7 +1970,7 @@ return view.extend({
       ringEvents.concat(this.events).forEach((event, index) => {
         if (!event || !event.rawLine) return;
         event.id = index + 1;
-        merged.set(event.rawLine, event);
+        merged.set(eventKey(event.rawLine), event);
       });
       this.events = [...merged.values()].sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0)).slice(0, 10000);
     }
@@ -1933,7 +1991,8 @@ return view.extend({
     this.logStatus.textContent = _('Read ') + this.sourceLineCount + _(' of up to ') + this.logReadLimit +
       _(' most recent source lines · source limit · collected ') + new Date(this.lastCollectedAt).toLocaleString();
     this.renderWatchStatus();
-    if (changed || ringChanged) {
+    // A relative time window moves even when no new line arrived.
+    if (changed || ringChanged || this.getTimeWindowMs()) {
       this.renderRows();
       this.renderInsightsPanel();
       // Draw the log immediately. GeoIP is checked before starting lookups so a missing database
@@ -1953,10 +2012,11 @@ return view.extend({
   enrichAndRender: function() {
     if (!this.tbody || !this.tbody.isConnected) return;
     const generation = this.refreshGeneration;
-    this.enrich(this.events.slice(0, 60)).then(() => {
+    this.enrich(this.events).then(more => {
       if (generation !== this.refreshGeneration || !this.tbody || !this.tbody.isConnected) return;
       this.renderRows();
       this.renderInsightsPanel();
+      if (more) this.enrichAndRender();
     });
   },
 
@@ -2607,7 +2667,10 @@ return view.extend({
           ui.hideModal();
           this.renderRows();
           this.insightsDisclosure.open = false;
-        }}, _('Filter live table to this IP'))
+        }}, _('Filter live table to this IP')),
+        E('button', {class: 'cbi-button', type: 'button', click: () => {
+          this.openServerHistory(ip).catch(e => ui.addNotification(null, E('p', e.message || e), 'error'));
+        }}, _('Search router history'))
       ]),
       E('h5', {class: 'fw-section-heading'}, _('Ports and watch actions')),
       E('div', {class: 'fw-chips'}, portButtons.length ? portButtons : [E('span', {class: 'fw-muted'}, _('No ports in this view.'))]),

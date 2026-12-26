@@ -26,6 +26,7 @@ case "${1:-}" in
     ;;
   list)
     printf '%s\n' "$*" >> "$dir/calls"
+    case "${FAKE_NFT_NO_PROBE:-0}:$*" in 1:*log_viewer_probe*) exit 1 ;; esac
     case "${FAKE_NFT_INSTALLED:-0}" in
       1) echo "		log prefix \"INFRA_PORT_BLOCK: \"" ; exit 0 ;;
       *) exit 1 ;;

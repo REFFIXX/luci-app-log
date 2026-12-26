@@ -31,7 +31,7 @@ function walk(node, out = []) {
   return out;
 }
 
-async function load(watchJson) {
+async function load(watchJson, answers = {}) {
   let modal = null;
   const calls = [];
   const ui = {
@@ -43,11 +43,11 @@ async function load(watchJson) {
     addNotification() {}
   };
   const fsStub = {
-    exec_direct: async (command, args) => { calls.push([command, args]); return watchJson; },
-    read: async () => '',
+    exec_direct: async (command, args) => { calls.push([command, args]); return command in answers ? answers[command] : watchJson; },
+    read: async file => answers[file] || '',
     exec: async () => ''
   };
-  const rpc = {declare: () => async () => []};
+  const rpc = {declare: () => async () => answers.log || []};
   const view = {extend: obj => obj};
   const document = {createElement: tag => ({tag}), head: {appendChild() {}}, body: {}};
   const window = {URLSearchParams, location: {search: '', pathname: '/', hash: ''}, history: {replaceState() {}}};
@@ -153,4 +153,58 @@ test('retention settings include the in-memory ring size', async () => {
   await buttonNamed(nodes, 'Save history settings').attrs.click();
   const call = calls.find(([command, args]) => command === '/usr/sbin/log-viewer-history' && args[0] === 'configure');
   assert.deepEqual(call[1], ['configure', '0', '/srv/log-viewer', '7', '32', '800']);
+});
+
+test('adding a port keeps IPv6 and other-port sampling as the router reports them', async () => {
+  for (const [ipv6, other] of [[false, true], [true, false]]) {
+    const {obj, calls} = await load(JSON.stringify({
+      enabled: true, mode: 'verdict', wan_zone: 'wan', wan_interface: 'auto',
+      ipv6, log_other_ports: other, ports: '22', installed: true
+    }));
+    await obj.addWatchPort(8096);
+    const call = calls.find(([command]) => command === '/usr/sbin/infra-port-watch-config');
+    assert.deepEqual(call[1], ['set', '1', 'verdict', 'wan', 'auto', ipv6 ? '1' : '0', other ? '1' : '0', '22,8096']);
+  }
+});
+
+test('router history opens filtered to the source it was opened from', async () => {
+  const {obj, getModal, calls} = await load('{}', {'/usr/sbin/log-viewer-query': '{"total":0,"lines":[]}'});
+  await obj.openServerHistory('203.0.113.9');
+  await new Promise(setImmediate);
+  const args = calls.find(([command]) => command === '/usr/sbin/log-viewer-query')[1];
+  assert.equal(args[args.indexOf('--source') + 1], '203.0.113.9');
+  const chip = walk(getModal().content).find(node => node.attrs && node.attrs.class === 'fw-chip active');
+  assert.equal(chip.attrs.hidden, false);
+  chip.attrs.click();
+  await new Promise(setImmediate);
+  const queries = calls.filter(([command]) => command === '/usr/sbin/log-viewer-query');
+  assert.equal(queries.length, 2);
+  assert.ok(!queries[1][1].includes('--source'));
+});
+
+test('one packet in the live log and the router ring is one event', async () => {
+  const packet = id => `[ 12.${id}] INFRA_PORT_BLOCK: IN=wan SRC=203.0.113.9 DST=192.0.2.1 PROTO=TCP DPT=22 SYN ID=${id}`;
+  const stamp = 'Thu Dec 17 09:24:43 2026';
+  const {obj} = await load('{"router_offset":"+0000"}', {
+    log: [{time: Date.UTC(2026, 11, 17, 9, 24, 43, 276), msg: packet(2)}],
+    '/tmp/log-viewer/events.ring': `${stamp} kern.warn kernel: ${packet(1)}\n${stamp} kern.warn kernel: ${packet(2)}\n`
+  });
+  ['statusText', 'logStatus', 'historyStatusText'].forEach(name => { obj[name] = {}; });
+  obj.renderRows = obj.renderInsightsPanel = obj.renderGeoStatus = () => {};
+  await obj.refreshEvents();
+  assert.equal(obj.events.length, 2, 'ring-only and shared packet, each once');
+  await obj.refreshEvents();
+  assert.equal(obj.events.length, 2, 'an unchanged ring gives the same result');
+});
+
+test('GeoIP keeps going until every loaded source was looked up once', async () => {
+  const {obj, calls} = await load('{}', {'/usr/bin/flint4-geoip': ''});
+  obj.tbody = {isConnected: true};
+  obj.renderRows = obj.renderInsightsPanel = () => {};
+  obj.events = Array.from({length: 300}, (_, i) => ({source: `8.8.${i >> 8}.${i & 255}`}));
+  obj.enrichAndRender();
+  for (let i = 0; i < 40; i++) await new Promise(setImmediate);
+  const looked = calls.filter(([command]) => command === '/usr/bin/flint4-geoip').flatMap(([, args]) => args.slice(1));
+  assert.equal(looked.length, 300);
+  assert.equal(new Set(looked).size, 300);
 });

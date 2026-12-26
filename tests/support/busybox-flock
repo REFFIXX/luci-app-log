@@ -1,0 +1,9 @@
+#!/bin/sh
+# flock(1) with BusyBox's option set: OpenWrt rejects -w, util-linux accepts it.
+for arg in "$@"; do
+  case "$arg" in
+    -s|-x|-u|-n|[0-9]*) ;;
+    *) echo "flock: unrecognized option: $arg" >&2; exit 1 ;;
+  esac
+done
+exec /usr/bin/flock "$@"
