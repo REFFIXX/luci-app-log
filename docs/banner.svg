@@ -1,54 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="Firewall Log for OpenWrt">
-  <defs>
-    <linearGradient id="bbg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0b1220"/>
-      <stop offset="0.55" stop-color="#111827"/>
-      <stop offset="1" stop-color="#0f172a"/>
-    </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#22d3ee"/>
-      <stop offset="0.5" stop-color="#a78bfa"/>
-      <stop offset="1" stop-color="#fb7185"/>
-    </linearGradient>
-    <linearGradient id="shield2" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#67e8f9"/>
-      <stop offset="1" stop-color="#22d3ee"/>
-    </linearGradient>
-    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
-    </pattern>
-  </defs>
-
-  <rect width="1280" height="320" fill="url(#bbg)"/>
-  <rect width="1280" height="320" fill="url(#grid)"/>
-  <rect x="0" y="0" width="1280" height="5" fill="url(#accent)"/>
-
-  <g transform="translate(955 -55) scale(0.9)" opacity="0.07">
-    <path d="M256 104 L388 150 V262 C388 338 334 392 256 416 C178 392 124 338 124 262 V150 Z"
-          fill="none" stroke="#67e8f9" stroke-width="26" stroke-linejoin="round"/>
-    <rect x="180" y="180" width="152" height="22" rx="11" fill="#67e8f9"/>
-    <rect x="180" y="228" width="120" height="22" rx="11" fill="#67e8f9"/>
-    <rect x="180" y="276" width="88" height="22" rx="11" fill="#67e8f9"/>
-  </g>
-
-  <g transform="translate(136 52) scale(0.42)">
-    <path d="M256 104 L388 150 V262 C388 338 334 392 256 416 C178 392 124 338 124 262 V150 Z"
-          fill="none" stroke="url(#shield2)" stroke-width="24" stroke-linejoin="round" stroke-linecap="round"/>
-    <g stroke-linecap="round">
-      <rect x="180" y="180" width="152" height="22" rx="11" fill="#fb7185"/>
-      <rect x="180" y="228" width="120" height="22" rx="11" fill="#fbbf24"/>
-      <rect x="180" y="276" width="88" height="22" rx="11" fill="#34d399"/>
-    </g>
-    <circle cx="292" cy="287" r="11" fill="#67e8f9"/>
-  </g>
-
-  <text x="392" y="146" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif"
-        font-size="72" font-weight="800" fill="#f8fafc" letter-spacing="-1.8">Firewall Log</text>
-  <rect x="395" y="170" width="86" height="4" rx="2" fill="url(#accent)"/>
-  <text x="394" y="212" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif"
-        font-size="26" font-weight="500" fill="#cbd5e1">Confirmed WAN verdicts for OpenWrt 25.12</text>
-  <text x="394" y="256" font-family="ui-monospace, SFMono-Regular, Consolas, monospace"
-        font-size="20" fill="#67e8f9">nftables · IPv4 + IPv6 · GeoIP stays on the router</text>
-  <text x="394" y="288" font-family="Inter, 'Segoe UI', system-ui, sans-serif"
-        font-size="15" font-weight="600" fill="#94a3b8" letter-spacing="0.3">Blocked means the firewall said so — not a guess.</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" role="img" aria-label="Firewall Log. See who is knocking on your router. For OpenWrt 25.12." font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<title>Firewall Log. See who is knocking on your router. For OpenWrt 25.12.</title>
+<style>
+.w1{animation:s 10s linear infinite}.w2{animation:s 15s linear infinite reverse}.fl{animation:fl 6s ease-in-out infinite}
+.pk{animation:pk 8s infinite}.ri{animation:ri 8s infinite;transform-box:fill-box;transform-origin:center}.gl{animation:gl 8s infinite}.li{animation:li 8s ease-out infinite}
+.sh{animation:sh 2s infinite}.lv{animation:lv 2s ease-in-out infinite}
+.b{animation:b 6s ease-in-out infinite;transform-origin:180px 0}.b2{animation-delay:.25s}.b3{animation-delay:.5s}
+@keyframes s{to{transform:translateX(320px)}}@keyframes fl{50%{transform:translateY(-7px)}}
+@keyframes pk{0%{transform:translateX(95px);opacity:0;animation-timing-function:ease-in}3%{opacity:1}14%{transform:translateX(-18px);opacity:1;animation-timing-function:ease-out}21%,100%{transform:translate(26px,16px) rotate(.8deg);opacity:0}}
+@keyframes ri{0%,13.9%{transform:scale(.2);opacity:0}14%{transform:scale(.2);opacity:.9;animation-timing-function:ease-out}23%,100%{transform:scale(1.5);opacity:0}}
+@keyframes gl{0%,14%{opacity:0}18%{opacity:.28}34%,100%{opacity:0}}
+@keyframes li{0%,14%{transform:translateY(-168px)}18%,39%{transform:translateY(-126px)}43%,64%{transform:translateY(-84px)}68%,89%{transform:translateY(-42px)}93%,100%{transform:translateY(0px)}}
+@keyframes sh{0%,54%{opacity:.5}58%{opacity:1}100%{opacity:.5}}
+@keyframes lv{50%{opacity:.35}}
+@keyframes b{0%,70%,100%{transform:none}80%{transform:scaleX(.15)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<defs>
+<linearGradient id="sp"><stop stop-color="#22d3ee"/><stop offset=".35" stop-color="#818cf8"/><stop offset=".65" stop-color="#a78bfa"/><stop offset="1" stop-color="#fb7185"/></linearGradient>
+<linearGradient id="sd" x2="0" y2="1"><stop stop-color="#67e8f9"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="ar" x2="0" y2="1"><stop stop-color="#67e8f9"/><stop offset=".5" stop-color="#a78bfa"/><stop offset="1" stop-color="#fb7185"/></linearGradient>
+<radialGradient id="g1" cx=".13" cy=".4" r=".5"><stop stop-color="#22d3ee" stop-opacity=".2"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+<radialGradient id="g2" cx=".86" cy=".4" r=".42"><stop stop-color="#a78bfa" stop-opacity=".22"/><stop offset="1" stop-color="#a78bfa" stop-opacity="0"/></radialGradient>
+<pattern id="d" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#fff" fill-opacity=".06"/></pattern>
+<clipPath id="c"><rect width="1280" height="420" rx="26"/></clipPath><clipPath id="lg"><rect width="320" height="168"/></clipPath>
+</defs>
+<g clip-path="url(#c)">
+<rect width="1280" height="420" fill="#0b1220"/><rect width="1280" height="420" fill="url(#d)"/><rect width="1280" height="420" fill="url(#g1)"/><rect width="1280" height="420" fill="url(#g2)"/>
+<g class="fl"><g transform="translate(52 76) scale(.4)">
+<rect x="16" y="16" width="480" height="480" rx="112" fill="#111827" stroke="#334155" stroke-width="5"/>
+<path d="M256 104L388 150V262C388 338 334 392 256 416C178 392 124 338 124 262V150Z" fill="none" stroke="#67e8f9" stroke-opacity=".14" stroke-width="46" stroke-linejoin="round"/>
+<path d="M256 104L388 150V262C388 338 334 392 256 416C178 392 124 338 124 262V150Z" fill="#0b1220" stroke="url(#sd)" stroke-width="22" stroke-linejoin="round"/>
+<rect class="b" x="180" y="186" width="152" height="24" rx="12" fill="#fb7185"/><rect class="b b2" x="180" y="236" width="120" height="24" rx="12" fill="#fbbf24"/><rect class="b b3" x="180" y="286" width="88" height="24" rx="12" fill="#4ade80"/><circle class="lv" cx="294" cy="298" r="12" fill="#67e8f9"/></g></g>
+<text x="285" y="150" font-size="70" font-weight="800" letter-spacing="-2.5" fill="#f8fafc">Firewall <tspan fill="#67e8f9">Log</tspan></text>
+<text x="288" y="198" font-size="24" fill="#cbd5e1">See who is knocking on your router.</text>
+<rect x="288" y="238" width="74" height="32" rx="16" fill="#fb7185" fill-opacity=".12" stroke="#fb7185" stroke-opacity=".55"/><text x="325.0" y="259" text-anchor="middle" font-size="15" font-weight="600" fill="#fb7185">GeoIP</text><rect x="372" y="238" width="94" height="32" rx="16" fill="#fbbf24" fill-opacity=".12" stroke="#fbbf24" stroke-opacity=".55"/><text x="419.0" y="259" text-anchor="middle" font-size="15" font-weight="600" fill="#fbbf24">nftables</text><rect x="476" y="238" width="122" height="32" rx="16" fill="#4ade80" fill-opacity=".12" stroke="#4ade80" stroke-opacity=".55"/><text x="537.0" y="259" text-anchor="middle" font-size="15" font-weight="600" fill="#4ade80">IPv4 + IPv6</text><rect x="608" y="238" width="152" height="32" rx="16" fill="#67e8f9" fill-opacity=".12" stroke="#67e8f9" stroke-opacity=".55"/><text x="684.0" y="259" text-anchor="middle" font-size="15" font-weight="600" fill="#67e8f9">OpenWrt 25.12</text>
+<g transform="translate(806 64)"><rect width="320" height="228" rx="16" fill="#0f172a" stroke="#334155" stroke-width="2"/>
+<text x="18" y="31" font-size="15" font-weight="700" fill="#cbd5e1">Firewall Log</text><circle class="lv" cx="258" cy="26" r="5" fill="#4ade80"/><text x="270" y="31" font-size="14" font-weight="600" fill="#4ade80">Live</text><path d="M1 48H319" stroke="#334155"/>
+<g transform="translate(0 54)" clip-path="url(#lg)"><g class="li"><g transform="translate(0 0)"><rect class="gl" style="animation-delay:-2s" x="6" y="3" width="308" height="36" rx="9" fill="#67e8f9" opacity="0"/><circle cx="24" cy="21" r="5" fill="#67e8f9"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:445</text><text x="108" y="26" font-size="15" fill="#94a3b8">SMB</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 42)"><rect class="gl" style="animation-delay:-4s" x="6" y="3" width="308" height="36" rx="9" fill="#a78bfa" opacity="0"/><circle cx="24" cy="21" r="5" fill="#a78bfa"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:3389</text><text x="108" y="26" font-size="15" fill="#94a3b8">RDP</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 84)"><rect class="gl" style="animation-delay:-6s" x="6" y="3" width="308" height="36" rx="9" fill="#fbbf24" opacity="0"/><circle cx="24" cy="21" r="5" fill="#fbbf24"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:22</text><text x="108" y="26" font-size="15" fill="#94a3b8">SSH</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 126)"><rect class="gl" style="animation-delay:-8s" x="6" y="3" width="308" height="36" rx="9" fill="#fb7185" opacity="0"/><circle cx="24" cy="21" r="5" fill="#fb7185"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:23</text><text x="108" y="26" font-size="15" fill="#94a3b8">Telnet</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 168)"><circle cx="24" cy="21" r="5" fill="#67e8f9"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:445</text><text x="108" y="26" font-size="15" fill="#94a3b8">SMB</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 210)"><circle cx="24" cy="21" r="5" fill="#a78bfa"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:3389</text><text x="108" y="26" font-size="15" fill="#94a3b8">RDP</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 252)"><circle cx="24" cy="21" r="5" fill="#fbbf24"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:22</text><text x="108" y="26" font-size="15" fill="#94a3b8">SSH</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g><g transform="translate(0 294)"><circle cx="24" cy="21" r="5" fill="#fb7185"/><text x="42" y="27" font-size="16" font-weight="700" fill="#f8fafc" font-family="ui-monospace,SFMono-Regular,Consolas,monospace">:23</text><text x="108" y="26" font-size="15" fill="#94a3b8">Telnet</text><rect x="226" y="9" width="78" height="24" rx="7" fill="#e11d48"/><text x="265" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">Blocked</text><path d="M16 42H304" stroke="#fff" stroke-opacity=".06"/></g></g></g></g>
+<path d="M1158 72C1184 130 1184 226 1158 284" fill="none" stroke="#a78bfa" stroke-width="18" stroke-opacity=".14" stroke-linecap="round"/><path class="sh" d="M1158 72C1184 130 1184 226 1158 284" fill="none" stroke="url(#ar)" stroke-width="6" stroke-linecap="round"/>
+<circle class="ri" style="animation-delay:-8s" cx="1172" cy="112" r="26" fill="none" stroke="#fb7185" stroke-width="3" opacity="0"/><g class="pk" style="animation-delay:-8s" opacity="0"><rect x="1197.0" y="96" width="50" height="32" rx="9" fill="#111827" stroke="#fb7185" stroke-width="1.5"/><text x="1222" y="118" text-anchor="middle" font-size="16" font-weight="800" fill="#fb7185">:23</text></g><circle class="ri" style="animation-delay:-6s" cx="1172" cy="206" r="26" fill="none" stroke="#fbbf24" stroke-width="3" opacity="0"/><g class="pk" style="animation-delay:-6s" opacity="0"><rect x="1197.0" y="190" width="50" height="32" rx="9" fill="#111827" stroke="#fbbf24" stroke-width="1.5"/><text x="1222" y="212" text-anchor="middle" font-size="16" font-weight="800" fill="#fbbf24">:22</text></g><circle class="ri" style="animation-delay:-4s" cx="1172" cy="150" r="26" fill="none" stroke="#a78bfa" stroke-width="3" opacity="0"/><g class="pk" style="animation-delay:-4s" opacity="0"><rect x="1187.0" y="134" width="70" height="32" rx="9" fill="#111827" stroke="#a78bfa" stroke-width="1.5"/><text x="1222" y="156" text-anchor="middle" font-size="16" font-weight="800" fill="#a78bfa">:3389</text></g><circle class="ri" style="animation-delay:-2s" cx="1172" cy="240" r="26" fill="none" stroke="#67e8f9" stroke-width="3" opacity="0"/><g class="pk" style="animation-delay:-2s" opacity="0"><rect x="1192.0" y="224" width="60" height="32" rx="9" fill="#111827" stroke="#67e8f9" stroke-width="1.5"/><text x="1222" y="246" text-anchor="middle" font-size="16" font-weight="800" fill="#67e8f9">:445</text></g>
+<path class="w2" fill="url(#sp)" fill-opacity=".28" d="M-320 358 q80 -24 160 0 q80 24 160 0 q80 -24 160 0 q80 24 160 0 q80 -24 160 0 q80 24 160 0 q80 -24 160 0 q80 24 160 0 q80 -24 160 0 q80 24 160 0 q80 -24 160 0 q80 24 160 0 V430 H-320 Z"/><path class="w1" fill="url(#sp)" d="M-320 386 q80 -18 160 0 q80 18 160 0 q80 -18 160 0 q80 18 160 0 q80 -18 160 0 q80 18 160 0 q80 -18 160 0 q80 18 160 0 q80 -18 160 0 q80 18 160 0 q80 -18 160 0 q80 18 160 0 V430 H-320 Z"/>
+</g></svg>

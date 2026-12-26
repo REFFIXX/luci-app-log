@@ -1,10 +1,10 @@
-<p align="center"><img src="docs/banner.svg" alt="Firewall Log: confirmed WAN verdicts for OpenWrt 25.12" width="100%"></p>
-
-<h1 align="center">Firewall Log</h1>
+<p align="center">
+  <a href="https://github.com/REFFIXX/luci-app-log/releases/latest"><img src="docs/banner.svg" width="100%" alt="Firewall Log. See who is knocking on your router. For OpenWrt 25.12."></a>
+</p>
 
 <p align="center">
-  <strong>See who is knocking on your router, and what the firewall did about it.</strong><br>
-  A LuCI page for OpenWrt 25.12 with country and network names looked up on the router itself.
+  <b>Blocked connections, with country, network and port.</b><br>
+  A LuCI page for OpenWrt 25.12. Country and network names are looked up on the router itself.
 </p>
 
 <p align="center">
