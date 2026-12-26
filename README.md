@@ -64,7 +64,7 @@ Want to inspect the files first, or build them yourself? See [Installation](http
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A([Packet from WAN]) --> B{Allowed by a rule<br>or port forward?}
     B -- Yes --> C([Let through, no row])
     B -- No --> D[Log it as Blocked]
