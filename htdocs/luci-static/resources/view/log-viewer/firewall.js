@@ -250,6 +250,78 @@ function esc(value) {
   });
 }
 
+// Companies that scan the whole internet and say so. GeoIP only knows the owner
+// of an address, so a scanner on rented servers is not recognised.
+const RESEARCH_SCANNERS = /censys|shodan|shadowserver|driftnet|internet measurement|onyphe|binaryedge|rapid7|leakix|palo alto networks|netscout/i;
+
+function isResearchScanner(organization) {
+  return RESEARCH_SCANNERS.test(String(organization || ''));
+}
+
+const SCANNER_TYPES = {
+  scan: {label: 'Port scan', help: '4 or more ports within 10 minutes'},
+  slow: {label: 'Slow scan', help: '4 or more ports, spread over a longer time'},
+  hammer: {label: 'Hammering', help: '10 or more tries on fewer than 4 ports'},
+  sweep: {label: 'Network sweep', help: '3 or more addresses of one network, working like one scanner'}
+};
+
+// The answer of `log-viewer-query --scanners`, with anything unexpected removed.
+function parseScanners(raw) {
+  let data;
+  try { data = JSON.parse(raw || ''); }
+  catch (e) { return null; }
+  if (!data || typeof data !== 'object' || !Array.isArray(data.scanners)) return null;
+  const number = value => Math.max(0, Number(value) || 0);
+  data.scanners = data.scanners.filter(row => row && Object.keys(SCANNER_TYPES).includes(row.type) && typeof row.id === 'string').map(row => ({
+    type: row.type,
+    id: row.id,
+    addresses: number(row.addresses),
+    sources: (Array.isArray(row.sources) ? row.sources : []).map(item => ({ip: String(item[0]), tries: number(item[1]), ports: number(item[2])})),
+    ports: (Array.isArray(row.ports) ? row.ports : []).map(item => ({port: number(item[0]), tries: number(item[1])})),
+    portCount: number(row.port_count),
+    tries: number(row.tries),
+    events: number(row.events),
+    blocked: number(row.blocked),
+    udpOnly: row.udp_only === true,
+    open: (Array.isArray(row.open) ? row.open : []).map(number),
+    first: String(row.first || ''),
+    last: String(row.last || ''),
+    ago: number(row.ago),
+    active: !!row.last && number(row.ago) <= 600
+  }));
+  ['total', 'events', 'addresses', 'noise_addresses', 'noise_events', 'open_visits'].forEach(key => { data[key] = number(data[key]); });
+  return data;
+}
+
+// 20261226093145 as "26 Dec 09:31", in the router's own time.
+function formatStamp(stamp) {
+  const match = String(stamp || '').match(/^\d{4}(\d\d)(\d\d)(\d\d)(\d\d)\d\d$/);
+  if (!match) return '—';
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(match[1]) - 1];
+  return Number(match[2]) + ' ' + month + ' ' + match[3] + ':' + match[4];
+}
+
+// The date is written once when both ends fall on the same day.
+function formatRange(first, last) {
+  const start = formatStamp(first);
+  const end = formatStamp(last);
+  if (start === end) return start;
+  return start + ' – ' + (String(first).slice(0, 8) === String(last).slice(0, 8) ? end.slice(-5) : end);
+}
+
+function formatAgo(seconds) {
+  const value = Number(seconds) || 0;
+  if (value < 60) return 'just now';
+  if (value < 3600) return Math.floor(value / 60) + ' min ago';
+  if (value < 86400) return Math.floor(value / 3600) + ' h ago';
+  const days = Math.floor(value / 86400);
+  return days + (days === 1 ? ' day ago' : ' days ago');
+}
+
+function plural(count, one, many) {
+  return count + ' ' + (count === 1 ? one : many);
+}
+
 function csvCell(value) {
   let text = String(value == null ? '' : value);
   if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = "'" + text;
@@ -545,6 +617,13 @@ return view.extend({
   showReputation: false,
   filterPresets: [],
   refreshGeneration: 0,
+  activeView: 'scanners',
+  scannerData: null,
+  scannerDays: '1',
+  scannerType: 'all',
+  hideResearch: false,
+  scannerRequest: 0,
+  scannerNextAt: 0,
 
   getLogData: async function() {
     // ubus log.read is the OpenWrt 25.12 path. file.exec of logread is capped
@@ -693,6 +772,7 @@ return view.extend({
       ).slice(0, 20) : [];
       this.historyRetention = ['off', '1', '7', '30'].includes(localStorage.getItem('reffix-log-viewer.history-days'))
         ? localStorage.getItem('reffix-log-viewer.history-days') : 'off';
+      this.hideResearch = localStorage.getItem('reffix-log-viewer.hide-research') === 'true';
       this.geoMemory = readGeoMemory(localStorage.getItem('reffix-log-viewer.geo-cache'), Date.now(), GEO_MEMORY_MS);
     }
     catch (e) {
@@ -726,6 +806,11 @@ return view.extend({
     if (asn && asn.length <= 60) this.asnFilter = asn;
     const src = params.get('src');
     if (src && /^[0-9a-f:.]+$/i.test(src)) this.sourceFilter = src;
+    this.scannerDays = pick('days', ['1', '7', '30', '0'], this.scannerDays);
+    this.scannerType = pick('type', ['all'].concat(Object.keys(SCANNER_TYPES)), this.scannerType);
+    // Links from before the scanner view carry filters but no view.
+    const filtered = ['kind', 'proto', 'window', 'sort', 'q', 'port', 'country', 'asn', 'src'].some(key => params.get(key));
+    this.activeView = pick('view', ['scanners', 'events'], filtered ? 'events' : this.activeView);
   },
 
   saveUrlState: function() {
@@ -742,6 +827,9 @@ return view.extend({
       set('country', this.countryFilter);
       set('asn', this.asnFilter);
       set('src', this.sourceFilter);
+      set('view', this.activeView);
+      set('days', this.scannerDays !== '1' ? this.scannerDays : '');
+      set('type', this.scannerType !== 'all' ? this.scannerType : '');
       const qs = params.toString();
       history.replaceState(null, '', location.pathname + (qs ? '?' + qs : '') + location.hash);
     }
@@ -1746,40 +1834,6 @@ return view.extend({
         return '<button type="button" class="fw-timeline-bin' + (count ? '' : ' empty') + '" style="--fw-bar-height:' + height + '%" data-timeline-start="' + start + '" data-timeline-end="' + end + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"' + selected + '><span>' + (count || '') + '</span></button>';
       }).join('') + '</div><div class="fw-timeline-labels"><span>' + esc(new Date(timelineStart).toLocaleTimeString()) + '</span><span>' + esc(new Date(timelineEnd).toLocaleTimeString()) + '</span></div>';
 
-    const scanMap = new Map();
-    events.forEach(e => {
-      if (!isPublic(e.source)) return;
-      if (!scanMap.has(e.source))
-        scanMap.set(e.source, { source: e.source, count: 0, ports: new Set(), destinations: new Set(), blocked: 0 });
-      const s = scanMap.get(e.source);
-      s.count++;
-      if (e.dport) s.ports.add(e.dport);
-      if (e.destination) s.destinations.add(e.destination);
-      if (e.kind === 'Blocked') s.blocked++;
-    });
-    const signals = [...scanMap.values()].map(s => {
-      const multiPort = s.ports.size >= 8;
-      const burst = s.count >= 25;
-      return Object.assign(s, {
-        multiPort: multiPort,
-        burst: burst,
-        signal: multiPort && burst ? 'Multi-port + burst' :
-          multiPort ? 'Multi-port pattern' : 'High-volume burst'
-      });
-    }).filter(s => s.multiPort || s.burst)
-      .sort((a, b) => (b.ports.size * 2 + b.count) - (a.ports.size * 2 + a.count))
-      .slice(0, 6);
-
-    const scanHtml = renderList(signals, item => {
-      const geo = this.geoCache[item.source] || {};
-      const country = geo.country_name || (this.geoStatus && this.geoStatus.available === false ? _('GeoIP off') : _('GeoIP pending'));
-      const countryCode = (geo.country_code || '').toUpperCase();
-      const details = item.ports.size + ' ports · ' + item.destinations.size + ' targets · ' +
-        item.count + ' events';
-      return '<li><button type="button" class="fw-insight-filter fw-scan-filter" data-source-filter="' + esc(item.source) + '"><span class="fw-insight-ip"><span class="fw-flag" title="' + esc(country) + '">' + countryFlag(countryCode) + '</span><code>' + esc(item.source) + '</code></span><span class="fw-signal">' + esc(item.signal) + '</span>' +
-        '<small>' + esc(details) + ' · ' + esc(country) + '</small></button></li>';
-    }, 'No scan/burst thresholds triggered in this window.');
-
     const policyNotes = this.policyRules.length
       ? 'Local policy labels active: ' + this.policyRules.length
       : 'Optional policy labels: edit /etc/log-viewer/policies.json to name your rules.';
@@ -1788,8 +1842,7 @@ return view.extend({
       '<div class="fw-insight"><h3>Top sources</h3>' + topSources + '</div>' +
       '<div class="fw-insight"><h3>Destination ports <small>(' + sortedPorts.length + ' total)</small></h3>' + topPorts +
         (sortedPorts.length > 5 ? '<button type="button" class="cbi-button fw-show-all-ports">' + (this.showAllPorts ? _('Show top five') : _('Show all ports')) + '</button>' : '') + '</div>' +
-      '<div class="fw-insight"><h3>Top ASNs</h3>' + topAsns + '</div>' +
-      '<div class="fw-insight"><h3>Scan / burst signals</h3><p class="fw-muted">Heuristic only: 8+ ports or 25+ events from one public source.</p>' + scanHtml + '</div>' +
+      '<div class="fw-insight fw-insight-wide"><h3>Top ASNs</h3>' + topAsns + '</div>' +
       '<div class="fw-insight fw-insight-policy"><h3>Policy context</h3><p class="fw-muted">' + esc(policyNotes) + '</p>' +
       '<p class="fw-muted">Blocked means the firewall evaluated the packet and the zone policy dropped it. Probes are logged before filtering, so their verdict is unverified. Allowed appears only when an allow rule logs it.</p></div>';
   },
@@ -2006,11 +2059,13 @@ return view.extend({
       // Draw the log immediately. GeoIP is checked before starting lookups so a missing database
       // does not spawn a failed mmdblookup process for every address on every refresh.
     }
+    if (this.activeView === 'scanners') this.loadScanners(false);
     if (!this.geoStatusCheckedAt || Date.now() - this.geoStatusCheckedAt > 5 * 60 * 1000) {
       this.geoStatusCheckedAt = Date.now();
       this.loadGeoStatus().then(() => {
         if (generation !== this.refreshGeneration) return;
         this.renderGeoStatus();
+        this.enrichScanners();
         if ((changed || ringChanged) && this.geoStatus && this.geoStatus.available) this.enrichAndRender();
       });
     }
@@ -2338,7 +2393,7 @@ return view.extend({
     this.tbody = E('tbody');
     this.insights = E('div', {class: 'fw-insights'});
     this.insightsDisclosure = E('details', {class: 'fw-insights-disclosure'}, [
-      E('summary', {}, _('Insights · sources, ports, ASNs and scan patterns')),
+      E('summary', {}, _('Insights · sources, ports and ASNs')),
       this.insights
     ]);
     try { this.insightsDisclosure.open = localStorage.getItem('reffix-log-viewer.insights-open') === 'true'; } catch (e) {}
@@ -2420,12 +2475,73 @@ return view.extend({
       ])
     ]);
 
+    this.scannerStats = E('div', {class: 'fw-stats fw-scanner-stats'});
+    this.scannerChips = E('div', {class: 'fw-chips', 'aria-label': _('Kind of scanner')});
+    this.scannerStatus = E('span', {class: 'fw-muted', role: 'status'});
+    this.scannerNote = E('p', {class: 'fw-muted fw-scanner-note'});
+    this.scannerList = E('ul', {class: 'fw-scanners'});
+    const period = E('select', {class: 'cbi-input-select', 'aria-label': _('Period to look at')}, [
+      E('option', {value: '1'}, _('Last 24 hours')),
+      E('option', {value: '7'}, _('Last 7 days')),
+      E('option', {value: '30'}, _('Last 30 days')),
+      E('option', {value: '0'}, _('Everything stored'))
+    ]);
+    period.value = this.scannerDays;
+    period.addEventListener('change', () => {
+      this.scannerDays = period.value;
+      this.saveUrlState();
+      this.loadScanners(true);
+    });
+    const hideResearch = E('input', {type: 'checkbox', change: ev => {
+      this.hideResearch = ev.target.checked;
+      try { localStorage.setItem('reffix-log-viewer.hide-research', String(this.hideResearch)); } catch (e) {}
+      this.renderScanners();
+    }});
+    hideResearch.checked = this.hideResearch;
+    this.scannerChips.addEventListener('click', ev => {
+      const button = ev.target.closest('.fw-chip');
+      if (!button) return;
+      this.scannerType = button.getAttribute('data-type');
+      this.saveUrlState();
+      this.renderScanners();
+    });
+    this.scannerList.addEventListener('click', ev => {
+      const button = ev.target.closest('.fw-source-link');
+      if (button) this.openScanner(button.getAttribute('data-source') || '');
+    });
+    const tab = (view, label) => E('button', {
+      class: 'fw-tab', type: 'button', role: 'tab', id: 'fw-tab-' + view, 'aria-controls': 'fw-panel-' + view,
+      click: () => this.showView(view),
+      keydown: ev => {
+        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+        const other = view === 'scanners' ? 'events' : 'scanners';
+        this.showView(other);
+        this.tabs[other].focus();
+      }
+    }, label);
+    const panel = (view, content) => E('div', {role: 'tabpanel', id: 'fw-panel-' + view, 'aria-labelledby': 'fw-tab-' + view}, content);
+    this.tabs = {scanners: tab('scanners', _('Who is scanning me')), events: tab('events', _('All events'))};
+    this.panels = {
+      scanners: panel('scanners', [
+        this.scannerStats,
+        E('div', {class: 'fw-toolbar'}, [
+          period,
+          E('button', {class: 'cbi-button cbi-button-action', type: 'button', click: () => this.loadScanners(true)}, _('Refresh')),
+          E('label', {class: 'fw-scanner-toggle'}, [hideResearch, E('span', {}, _('Hide research scanners'))]),
+          this.scannerStatus
+        ]),
+        this.scannerChips,
+        this.scannerList,
+        this.scannerNote
+      ])
+    };
+
     const result = E('div', {class: 'fw-shell'}, [
       E('div', {class: 'fw-header'}, [
         E('img', {class: 'fw-logo', src: L.resource('log-viewer/logo.svg'), alt: '', width: 40, height: 40}),
         E('div', {}, [
           E('h1', {class: 'fw-title'}, _('Firewall Log')),
-          E('p', {class: 'fw-description'}, _('Blocked WAN traffic as the firewall actually decided it, with local GeoIP enrichment. Probes are listed separately and marked unverified. Nothing leaves the router.'))
+          E('p', {class: 'fw-description'}, _('See who is scanning your WAN address, which services they look for, and what the firewall did about it.'))
         ])
       ]),
       (this.geoBanner = E('div', {class: 'fw-geo-banner', hidden: true, role: 'status'}, [
@@ -2434,22 +2550,26 @@ return view.extend({
           this.updateGeoDatabases().catch(e => ui.addNotification(null, E('p', e.message || e), 'error'));
         }}, _('Update GeoIP databases'))
       ])),
-      this.stats,
-      E('div', {class: 'fw-toolbar fw-primary-toolbar'}, [
-        this.search, this.kind, this.proto, this.window, this.sort,
-        this.presets,
-        E('button', {class: 'cbi-button', click: () => this.saveFilterPreset()}, _('Save filter')),
-        this.deletePresetButton,
-        E('button', {class: 'cbi-button cbi-button-action', click: () => this.refreshEvents().catch(e => ui.addNotification(null, E('p', e.message), 'error'))}, _('Refresh')),
-        this.pauseButton,
-        E('button', {class: 'cbi-button', click: () => this.copyViewLink()}, _('Copy view link')),
-        E('button', {class: 'cbi-button cbi-button-action fw-export-button', click: () => this.exportCSV(false)}, _('Export filtered CSV'))
-      ]),
-      this.chips,
-      E('div', {class: 'fw-results-meta'}, [this.counter, this.statusText, this.insightClear]),
-      this.insightsDisclosure,
-      E('div', {class: 'fw-tablewrap'}, table),
-      this.loadMoreButton,
+      E('div', {class: 'fw-tabs', role: 'tablist', 'aria-label': _('Views')}, [this.tabs.scanners, this.tabs.events]),
+      this.panels.scanners,
+      (this.panels.events = panel('events', [
+        this.stats,
+        E('div', {class: 'fw-toolbar fw-primary-toolbar'}, [
+          this.search, this.kind, this.proto, this.window, this.sort,
+          this.presets,
+          E('button', {class: 'cbi-button', click: () => this.saveFilterPreset()}, _('Save filter')),
+          this.deletePresetButton,
+          E('button', {class: 'cbi-button cbi-button-action', click: () => this.refreshEvents().catch(e => ui.addNotification(null, E('p', e.message), 'error'))}, _('Refresh')),
+          this.pauseButton,
+          E('button', {class: 'cbi-button', click: () => this.copyViewLink()}, _('Copy view link')),
+          E('button', {class: 'cbi-button cbi-button-action fw-export-button', click: () => this.exportCSV(false)}, _('Export filtered CSV'))
+        ]),
+        this.chips,
+        E('div', {class: 'fw-results-meta'}, [this.counter, this.statusText, this.insightClear]),
+        this.insightsDisclosure,
+        E('div', {class: 'fw-tablewrap'}, table),
+        this.loadMoreButton
+      ])),
       advancedActions
     ]);
 
@@ -2567,6 +2687,10 @@ return view.extend({
       this.refreshEvents().catch(e => { this.historyStatusText.textContent = _('History update failed: ') + (e.message || e); });
     });
     this.statusText.textContent = _('Auto-refresh every 15s');
+    // The first refresh loads the port labels that the scanner list needs.
+    this.scannerNextAt = Infinity;
+    this.showView(this.activeView);
+    this.scannerNextAt = 0;
     this.refreshEvents().catch(e => ui.addNotification(null, E('p', _('Unable to load firewall events: ') + e.message), 'error'));
     this.timer = setInterval(() => {
       if (!this.paused && document.visibilityState === 'visible')
@@ -2673,6 +2797,7 @@ return view.extend({
           this.portFilter = null;
           this.maxEntries = PAGE_SIZE;
           ui.hideModal();
+          this.showView('events');
           this.renderRows();
           this.insightsDisclosure.open = false;
         }}, _('Filter live table to this IP')),
@@ -2698,6 +2823,150 @@ return view.extend({
       .catch(() => { ptr.textContent = _('Reverse DNS unavailable'); });
   },
 
+  showView: function(name) {
+    this.activeView = name;
+    ['scanners', 'events'].forEach(view => {
+      const active = view === name;
+      this.tabs[view].setAttribute('aria-selected', String(active));
+      this.tabs[view].tabIndex = active ? 0 : -1;
+      this.panels[view].hidden = !active;
+    });
+    this.saveUrlState();
+    if (name === 'scanners') this.loadScanners(false);
+  },
+
+  // Runs on the router over everything it has stored, so it sees slow scans
+  // that the loaded events do not cover. A long history takes a few seconds,
+  // so the pause between automatic updates grows with the time it took.
+  loadScanners: async function(force) {
+    if (!this.scannerList || (!force && Date.now() < this.scannerNextAt)) return;
+    const request = ++this.scannerRequest;
+    const started = Date.now();
+    this.scannerNextAt = started + 120000;
+    this.scannerStatus.textContent = this.scannerData ? _('Updating…') : _('Looking for scanners…');
+    const args = ['--scanners', '--days', this.scannerDays];
+    const open = Object.keys(this.exposedPorts);
+    if (open.length) args.push('--open', open.join(','));
+    try {
+      const data = parseScanners(await fs.exec_direct('/usr/sbin/log-viewer-query', args, 'text'));
+      // A slower answer for another period must not replace this one.
+      if (request !== this.scannerRequest || !this.scannerList) return;
+      if (!data) throw new Error(_('the router sent an unreadable answer'));
+      this.scannerData = data;
+      this.scannerStatus.textContent = _('Updated ') + new Date().toLocaleTimeString();
+      this.renderScanners();
+      this.enrichScanners();
+    }
+    catch (e) {
+      if (request !== this.scannerRequest || !this.scannerList) return;
+      this.scannerStatus.textContent = _('Could not look for scanners: ') + (e.message || e);
+    }
+    this.scannerNextAt = Date.now() + Math.max(60000, (Date.now() - started) * 10);
+  },
+
+  scannerAddress: function(row) {
+    return row.type === 'sweep' ? (row.sources[0] || {}).ip || '' : row.id;
+  },
+
+  enrichScanners: function() {
+    if (!this.scannerData || !this.geoStatus || !this.geoStatus.available) return;
+    const request = this.scannerRequest;
+    this.enrich(this.scannerData.scanners.map(row => ({source: this.scannerAddress(row)}))).then(more => {
+      if (request !== this.scannerRequest || !this.scannerList) return;
+      this.renderScanners();
+      if (more) this.enrichScanners();
+    }).catch(() => {});
+  },
+
+  renderScanners: function() {
+    const data = this.scannerData;
+    if (!data || !this.scannerList) return;
+    const geoOf = row => this.geoCache[this.scannerAddress(row)] || {};
+    const research = row => isResearchScanner(geoOf(row).asn_organization);
+    const hidden = this.hideResearch ? data.scanners.filter(research).length : 0;
+    const rows = data.scanners.filter(row => !this.hideResearch || !research(row));
+    const shown = rows.filter(row => this.scannerType === 'all' || row.type === this.scannerType);
+
+    this.scannerStats.innerHTML = [
+      ['Scanners', data.total],
+      ['Active now', data.scanners.filter(row => row.active).length],
+      ['Blocked events', data.scanners.reduce((sum, row) => sum + row.blocked, 0)],
+      ['One-off knocks hidden', data.noise_events]
+    ].map(item => '<div class="fw-stat"><span>' + esc(_(item[0])) + '</span><strong>' + item[1] + '</strong></div>').join('');
+
+    const chip = (type, label, count, help) => E('button', {
+      type: 'button', class: 'fw-chip' + (this.scannerType === type ? ' active' : ''), title: help,
+      'aria-pressed': String(this.scannerType === type), 'data-type': type
+    }, label + ' ' + count);
+    this.scannerChips.replaceChildren(chip('all', _('All'), rows.length, _('Every kind of scanner')),
+      ...Object.keys(SCANNER_TYPES).map(type => [type, rows.filter(row => row.type === type).length])
+        .filter(item => item[1] || item[0] === this.scannerType)
+        .map(item => chip(item[0], _(SCANNER_TYPES[item[0]].label), item[1], _(SCANNER_TYPES[item[0]].help))));
+
+    const open = new Set([...this.scannerList.querySelectorAll('details[open]')].map(node => node.getAttribute('data-id')));
+    this.scannerList.innerHTML = shown.map(row => this.renderScannerRow(row, geoOf(row), research(row), open.has(row.id))).join('') ||
+      '<li class="fw-scanner-empty">' + esc(data.scanners.length
+        ? _('No scanner matches this filter.')
+        : (data.events ? _('Nobody is scanning you. Only one-off knocks in this period.') : _('No firewall events in this period.'))) + '</li>';
+
+    const notes = [];
+    if (data.from) notes.push(_('Covers ') + formatRange(data.from, data.to));
+    if (data.noise_events)
+      notes.push(plural(data.noise_events, _('one-off knock'), _('one-off knocks')) + _(' from ') +
+        plural(data.noise_addresses, _('address'), _('addresses')) + _(' not listed'));
+    if (hidden) notes.push(plural(hidden, _('research scanner'), _('research scanners')) + _(' hidden'));
+    if (data.open_visits) notes.push(plural(data.open_visits, _('visit'), _('visits')) + _(' to your open services not counted'));
+    if (data.total > data.scanners.length) notes.push(_('showing the latest ') + data.scanners.length + _(' of ') + data.total);
+    this.scannerNote.textContent = notes.join(' · ');
+  },
+
+  renderScannerRow: function(row, geo, research, expanded) {
+    const code = String(geo.country_code || '').toUpperCase();
+    const place = [geo.country_name || (this.geoStatus && this.geoStatus.available === false ? _('GeoIP off') : _('Country unknown')), geo.asn_organization]
+      .filter(Boolean).join(' · ');
+    const sweep = row.type === 'sweep';
+    const link = (ip, label) => '<button type="button" class="fw-source-link" data-source="' + esc(ip) + '" title="' +
+      esc(_('Open source details')) + '"><code>' + esc(label) + '</code></button>';
+    const tags = [];
+    if (row.open.length) tags.push(['danger', _('Reached open port ') + row.open.map(port => ':' + port).join(' '), _('This scanner also contacted a port you labelled as an exposed service')]);
+    if (research) tags.push(['', _('Research scanner'), _('This network belongs to a company that scans the whole internet')]);
+    if (row.udpOnly) tags.push(['', _('UDP only'), _('The sender of a UDP packet can be forged, so this may not be the real source')]);
+    const ports = row.ports.slice(0, 6).map(item => '<span class="fw-scan-port" title="' + esc(plural(item.tries, _('try'), _('tries'))) + '"><strong>' + item.port + '</strong>' +
+      (SERVICES[item.port] ? ' ' + esc(SERVICES[item.port]) : '') + '</span>').join('') +
+      (row.portCount > 6 ? '<span class="fw-scan-port fw-scan-more">+' + (row.portCount - Math.min(6, row.ports.length)) + '</span>' : '');
+    const verdict = row.blocked === row.events ? _('all blocked')
+      : (row.blocked ? row.blocked + _(' of ') + row.events + _(' confirmed blocked') : _('verdict not observed'));
+    return '<li class="fw-scanner fw-scanner-' + row.type + '">' +
+      '<div class="fw-scan-who"><span class="fw-flag" title="' + esc(place) + '">' + countryFlag(code) + '</span><div>' +
+        (sweep ? '<code class="fw-scan-net">' + esc(row.id) + '</code>' : link(row.id, row.id)) +
+        '<small>' + esc(place) + '</small></div></div>' +
+      '<div class="fw-scan-what"><span class="fw-badge ' + row.type + '" title="' + esc(_(SCANNER_TYPES[row.type].help)) + '">' + esc(_(SCANNER_TYPES[row.type].label)) + '</span>' +
+        '<small>' + (sweep ? plural(row.addresses, _('address'), _('addresses')) + ' · ' : '') +
+          plural(row.portCount, _('port'), _('ports')) + ' · ' + plural(row.tries, _('try'), _('tries')) + ' · ' + esc(verdict) + '</small></div>' +
+      '<div class="fw-scan-ports">' + ports + '</div>' +
+      '<div class="fw-scan-when">' + (row.active ? '<strong class="active" title="' + esc(_('Seen in the last 10 minutes')) + '">' + esc(_('Active now')) + '</strong>'
+        : '<strong>' + esc(formatAgo(row.ago)) + '</strong>') + '<small>' + esc(formatRange(row.first, row.last)) + '</small></div>' +
+      (tags.length ? '<div class="fw-scan-tags">' + tags.map(tag => '<span class="fw-scan-tag ' + tag[0] + '" title="' + esc(tag[2]) + '">' + esc(tag[1]) + '</span>').join('') + '</div>' : '') +
+      (sweep ? '<details class="fw-scan-members" data-id="' + esc(row.id) + '"' + (expanded ? ' open' : '') + '><summary>' + esc(_('Show addresses')) + '</summary><div>' +
+        row.sources.map(item => '<span>' + link(item.ip, item.ip) + ' <small>' + plural(item.tries, _('try'), _('tries')) + '</small></span>').join('') +
+        (row.addresses > row.sources.length ? '<small>+' + (row.addresses - row.sources.length) + _(' more') + '</small>' : '') + '</div></details>' : '') +
+      '</li>';
+  },
+
+  // The loaded events may not reach back as far as the scanner list does.
+  openScanner: async function(ip) {
+    let events = null;
+    try {
+      const raw = await fs.exec_direct('/usr/sbin/log-viewer-query', ['--source', ip, '--limit', '500', '--days', this.scannerDays], 'text');
+      events = JSON.parse(raw).lines
+        .map((line, index) => parseLine(line, index + 1, this.watchConfig && this.watchConfig.router_offset))
+        .filter(Boolean).map(event => this.applyTrafficContext(this.applyPolicy(event)));
+      await this.enrich([{source: ip}]);
+    }
+    catch (e) {}
+    if (this.scannerList) this.openIpDrawer(ip, events && events.length ? events : null);
+  },
+
   exportCSV: function(allLoaded) {
     const rows = [['Time','Source IP','Country','ASN','Destination IP','Destination Port','Service','Protocol','Verdict','Log Marker','Policy Label','Policy Note','Source Port','Interface']];
     const events = allLoaded ? this.events : this.getMatchingEvents();
@@ -2717,5 +2986,6 @@ return view.extend({
     this.tbody = null;
     this.eventById = null;
     this.insights = null;
+    this.scannerList = null;
   }
 });

@@ -1,18 +1,27 @@
-# luci-app-log v5.0.2
+# luci-app-log v5.1.0
 
-A fix release for the page, for OpenWrt 25.12. Recommended for everyone on v5.0.1 or v5.0.0.
+**See who is scanning you, one row per scanner.** For OpenWrt 25.12.
 
-## Fixed
+## New: Who is scanning me
 
-- **WAN watch settings can be saved again.** The port list opened empty, so saving always failed.
-- **Readable in light and dark mode.** The title was unreadable in light mode and small text was nearly invisible in dark mode.
-- **Router history** uses the full window, its filters and buttons no longer overlap, and you can see and remove the source it is filtered to.
-- **On a phone**, addresses are no longer cut off and router history shows events as cards.
-- **Copy latest log line** and the check boxes in **Copy labels from port forwards** work.
+The page now opens on a list of scanners instead of a list of packets. Each row shows the address, country and network, the services it tried, whether it was blocked, and when.
 
-## Check your ports
+| Kind | Meaning |
+| --- | --- |
+| **Port scan** | 4 or more ports within 10 minutes |
+| **Slow scan** | 4 or more ports, spread over a longer time |
+| **Hammering** | 10 or more tries on fewer than 4 ports |
+| **Network sweep** | 3 or more addresses of one network, working like one scanner |
 
-If you used **Add missing default ports** and saved in an earlier version, any ports you had added yourself were removed from the watch list. Open **Settings → WAN watch settings** and add them again.
+- **No clutter.** One-off knocks are counted, not listed, and automatic resends count once.
+- **Research scanners** such as Censys can be hidden.
+- **Click an address** for its events, ports and reverse DNS.
+
+The full event list is one click away on the **All events** tab. Your bookmarked filters still work.
+
+## See further back
+
+Memory holds the newest 500 events, which can be only a few hours. To catch slow scans over several days, raise that number or turn on daily files under **Settings → Persistent history settings**.
 
 ## Upgrading
 
@@ -20,8 +29,6 @@ If you used **Add missing default ports** and saved in an earlier version, any p
 uclient-fetch -qO- https://raw.githubusercontent.com/REFFIXX/luci-app-log/main/install-online.sh | sh
 ```
 
-Then **hard-refresh the page** (Ctrl+F5 / Cmd+Shift+R) so the browser picks up the new script and stylesheet.
+Then **hard-refresh the page** (Ctrl+F5 / Cmd+Shift+R). Settings, ports and history are kept.
 
-Coming from v5.0.0 or earlier? Read the [v5.0.1 notes](https://github.com/REFFIXX/luci-app-log/releases/tag/v5.0.1) too: daily history files older than your retention setting are deleted, and event totals will be lower.
-
-Settings, ports, WAN zone and history are kept. Help is in the [wiki](https://github.com/REFFIXX/luci-app-log/wiki). GeoLite2 databases are not in the APK and are subject to the [MaxMind EULA](https://www.maxmind.com/en/geolite2/eula).
+Coming from v5.0.1 or earlier? Read the [v5.0.2 notes](https://github.com/REFFIXX/luci-app-log/releases/tag/v5.0.2) too. Help is in the [wiki](https://github.com/REFFIXX/luci-app-log/wiki). GeoLite2 databases are not in the APK and are subject to the [MaxMind EULA](https://www.maxmind.com/en/geolite2/eula).

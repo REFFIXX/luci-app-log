@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>Blocked connections, with country, network and port.</b><br>
+  <b>One row per scanner: who it is, which services it tried, and whether it was blocked.</b><br>
   A LuCI page for OpenWrt 25.12. Country and network names are looked up on the router itself.
 </p>
 
@@ -23,7 +23,7 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-<p align="center"><img src="docs/screenshots/overview.png" alt="The Firewall Log page: event counters, filters, and a table of blocked connections with country, network, port and verdict" width="100%"></p>
+<p align="center"><img src="docs/screenshots/scanners.png" alt="Who is scanning me: one row per scanner with country, network, kind of scan, ports tried and time" width="100%"></p>
 <p align="center"><sub>The real page in LuCI's standard dark theme. The events, addresses and network names are made up.</sub></p>
 
 ## Install
@@ -42,21 +42,22 @@ Want to inspect the files first, or build them yourself? See [Installation](http
 
 ## What you get
 
+- **Scanners, not packets.** Port scans, slow scans, hammering and network sweeps each get one row. One-off knocks are counted, not listed.
 - **Verdicts you can trust.** A **Blocked** row was logged by the firewall itself, after all your allow rules.
 - **Names, not just numbers.** Country, flag and network owner for public IPv4 and IPv6 addresses, from a database on the router.
 - **Fast filtering.** Click a chip, or type `port:22 country:cn after:1h`. Every view has a link you can bookmark.
 - **The story behind an address.** Click a source to see its ports, first and last visit, reverse DNS and recent events.
-- **Patterns at a glance.** A timeline, top sources, ports and networks, and a flag on likely port scans.
+- **Every event when you want it.** The second tab lists each packet, with a timeline and the top sources, ports and networks.
 - **History on your terms.** The newest 500 events stay in memory. Turn on daily files to keep them across reboots.
 - **Your data stays portable.** Export to CSV, and back up or move your settings as a file.
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/insights.png" alt="Insights: activity timeline, top sources, destination ports, networks and scan signals"></td>
+    <td width="50%" valign="top"><img src="docs/screenshots/overview.png" alt="All events: counters, filters, and a table of blocked connections with country, network, port and verdict"></td>
     <td width="50%" valign="top"><img src="docs/screenshots/source-panel.png" alt="Source panel: event count, ports, country, network, reverse DNS and recent events for one address"></td>
   </tr>
   <tr>
-    <td align="center"><sub><strong>Insights:</strong> when it happened, who, and which ports</sub></td>
+    <td align="center"><sub><strong>All events:</strong> every packet, with filters and search</sub></td>
     <td align="center"><sub><strong>Source panel:</strong> everything about one address</sub></td>
   </tr>
 </table>
@@ -90,7 +91,7 @@ There is no telemetry, and country and network lookups never leave the router. I
 | Page | What's in it |
 | --- | --- |
 | [Installation](https://github.com/REFFIXX/luci-app-log/wiki/Installation) | Manual install, upgrade, removal |
-| [Using the page](https://github.com/REFFIXX/luci-app-log/wiki/Using-the-page) | Filters, search, insights, export |
+| [Using the page](https://github.com/REFFIXX/luci-app-log/wiki/Using-the-page) | Scanners, filters, search, export |
 | [Verdicts and modes](https://github.com/REFFIXX/luci-app-log/wiki/Verdicts-and-modes) | What each row means |
 | [Configuration](https://github.com/REFFIXX/luci-app-log/wiki/Configuration) | Every setting and its default |
 | [History](https://github.com/REFFIXX/luci-app-log/wiki/History) | Keep events across reboots |

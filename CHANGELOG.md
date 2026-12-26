@@ -1,5 +1,31 @@
 # Changelog
 
+## v5.1.0 (2026-12-26)
+
+### Who is scanning me
+
+- The page opens on a new view with **one row per scanner** instead of one row
+  per packet: who it is, what it did, which services it tried, and when.
+- Four kinds of scanner: **Port scan** (4 or more ports within 10 minutes),
+  **Slow scan** (the same over a longer time), **Hammering** (10 or more tries
+  on fewer ports) and **Network sweep** (3 or more addresses of one /24 or /48).
+- One-off knocks are counted, not listed. A TCP connection that repeats itself
+  counts as one try.
+- Known research scanners such as Censys and Shadowserver are marked by network
+  name and can be hidden. UDP-only scanners are marked, because the sender of a
+  UDP packet can be forged.
+- In probe mode, visitors of a port with an exposed-service label are not
+  scanners. A scanner that also reached such a port is marked.
+- The router does the work over the newest 20,000 stored events, including the
+  daily files when disk history is on.
+- `log-viewer-query --scanners` prints the same list as JSON.
+
+### Changed
+
+- The event list is on the **All events** tab. Links with filters still open it.
+- The scanner view replaces **Scan / burst signals** under Insights, which
+  counted loaded events without a time limit.
+
 ## v5.0.2 (2026-12-26)
 
 Fixes for the page itself, found by running it in a browser with LuCI's own

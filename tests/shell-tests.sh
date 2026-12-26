@@ -459,6 +459,83 @@ for direction in asc desc; do
 	LOG_VIEWER_RING="$Q/ties.ring" run_query --sort port --order "$direction" --limit 1 > "$Q/ties.json" 2>/dev/null
 	check "$direction port sort lists the newest tie first" has "$Q/ties.json" "DPT=22 NEW"
 done
+# --------------------------------------------------------------- scanners ---
+
+group "scanners: one row per scanner, and no clutter"
+NOW=$(date +%s)
+# ago_seconds address port source_port [protocol] [marker]
+hit() {
+	printf '%s kern.warn kernel: %s: IN=wan SRC=%s DST=192.0.2.1 PROTO=%s SPT=%s DPT=%s\n' \
+		"$(LC_ALL=C date -d "@$((NOW - $1))" '+%a %b %e %H:%M:%S %Y')" "${5:-INFRA_PORT_BLOCK}" "$2" "${4:-TCP}" "$3" "$6"
+}
+at() { hit "$1" "$2" "$4" "${5:-TCP}" "${6:-INFRA_PORT_BLOCK}" "$3"; }
+{
+	# Slow: four ports, hours apart.
+	at 80000 198.51.100.7 22 1001; at 60000 198.51.100.7 23 1002
+	at 40000 198.51.100.7 80 1003; at 20000 198.51.100.7 443 1004
+	# Quick: four ports within ten minutes.
+	at 9000 203.0.113.5 22 2001; at 8900 203.0.113.5 23 2002
+	at 8800 203.0.113.5 3389 2003; at 8700 203.0.113.5 445 2004
+	# Hammering: twelve connections to one port.
+	i=0; while [ "$i" -lt 12 ]; do at $((7000 - i * 100)) 192.0.2.33 23 $((3000 + i)); i=$((i + 1)); done
+	# One connection repeated by TCP twelve times is a single try.
+	i=0; while [ "$i" -lt 12 ]; do at $((5000 - i * 30)) 192.0.2.99 22 4000; i=$((i + 1)); done
+	# Three addresses of one network share the work.
+	at 4000 198.18.7.1 22 5001; at 3990 198.18.7.2 80 5002; at 3980 198.18.7.3 443 5003; at 3970 198.18.7.1 8080 5004
+	# IPv6 addresses of one /48, as the kernel writes them.
+	at 3500 2001:0db8:004c:0001:0000:0000:0000:0001 22 1; at 3490 2001:0db8:004c:0002:0000:0000:0000:0001 80 1
+	at 3480 2001:0db8:004c:0003:0000:0000:0000:0001 443 1; at 3470 2001:0db8:004c:0003:0000:0000:0000:0001 21 1
+	# UDP only: the sender can be forged.
+	at 3000 203.0.114.8 53 1 UDP; at 2990 203.0.114.8 123 1 UDP; at 2980 203.0.114.8 161 1 UDP; at 2970 203.0.114.8 5060 1 UDP
+	# Not scanners: a single knock, the local network, and an allowed visitor.
+	at 2000 203.0.115.1 22 1
+	for p in 22 23 80 443; do at 1900 192.168.1.9 "$p" 1; at 1800 203.0.116.1 "$p" 1 TCP WEB_ALLOW; done
+} > "$Q/scan.ring"
+scanners() { LOG_VIEWER_RING="$Q/scan.ring" run_query --scanners "$@" > "$Q/scan.json" 2> "$Q/scan.err"; }
+row_of() { grep -F "\"id\":\"$1\"" "$Q/scan.json" > "$Q/row"; }
+
+scanners
+check "scanner list is valid JSON" json_ok "$Q/scan.json"
+check "scanner list reports no errors" equals "$(cat "$Q/scan.err")" ""
+row_of 198.51.100.7; check "ports hours apart are a slow scan" has "$Q/row" '"type":"slow"'
+row_of 203.0.113.5; check "ports within minutes are a port scan" has "$Q/row" '"type":"scan"'
+check "a port scan counts its ports" has "$Q/row" '"port_count":4'
+check "confirmed drops are counted" has "$Q/row" '"blocked":4'
+row_of 192.0.2.33; check "many tries on one port are hammering" has "$Q/row" '"type":"hammer"'
+check "hammering lists the port with its tries" has "$Q/row" '"ports":[[23,12]]'
+check "a repeated TCP connection is one try, not hammering" hasnt "$Q/scan.json" '192.0.2.99'
+row_of 198.18.7.0/24; check "addresses of one network are one sweep" has "$Q/row" '"type":"sweep"'
+check "a sweep counts its addresses" has "$Q/row" '"addresses":3'
+check "a sweep lists its busiest address first" has "$Q/row" '"sources":[["198.18.7.1",2,2]'
+row_of 2001:db8:4c::/48; check "IPv6 is grouped by /48" has "$Q/row" '"addresses":3'
+row_of 203.0.114.8; check "a UDP-only scan is marked" has "$Q/row" '"udp_only":true'
+check "a single knock is noise" hasnt "$Q/scan.json" '203.0.115.1'
+check "noise is counted" has "$Q/scan.json" '"noise_addresses":2,"noise_events":13'
+check "the local network is not a scanner" hasnt "$Q/scan.json" '192.168.1.9'
+check "an allowed visitor is not a scanner" hasnt "$Q/scan.json" '203.0.116.1'
+check "six scanners in total" has "$Q/scan.json" '"total":6'
+check "the most recent scanner is listed first" equals \
+	"$(sed -n 's/.*"scanners":\[{"type":"[a-z]*","id":"\([^"]*\)".*/\1/p' "$Q/scan.json")" 203.0.114.8
+
+# Someone using a published service is not hammering it; probe mode logs both.
+{
+	i=0; while [ "$i" -lt 15 ]; do at $((900 - i * 10)) 203.0.113.77 443 $((6000 + i)) TCP INFRA_PORT_HIT; i=$((i + 1)); done
+	for p in 22 23 443 3389 445; do at 500 203.0.114.78 "$p" "$p" TCP INFRA_PORT_HIT; done
+} > "$Q/scan.ring"
+scanners
+check "without labels the visitor looks like hammering" has "$Q/scan.json" '203.0.113.77'
+scanners --open 443,8443
+check "a visitor of an open service is not a scanner" hasnt "$Q/scan.json" '203.0.113.77'
+row_of 203.0.114.78; check "a scan that reached an open port says so" has "$Q/row" '"open":[443]'
+check "the open port is not counted as a scanned port" has "$Q/row" '"port_count":4'
+scanners --open '443;reboot'
+check "an invalid port list is ignored" has "$Q/scan.json" '203.0.113.77'
+
+: > "$Q/scan.ring"
+scanners --days 1
+check "an empty log is a valid empty list" json_ok "$Q/scan.json"
+check "an empty log has no scanners" has "$Q/scan.json" '"total":0'
+
 export LOG_VIEWER_RING="$Q/ring"
 
 check "queries leave no temporary directory behind" equals "$(find "$Q" -maxdepth 1 -name 'log-viewer-query.*' | wc -l | tr -d ' ')" "0"
