@@ -17,6 +17,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
+  <a href="#upgrade">Upgrade</a> ·
   <a href="#what-you-get">Features</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="https://github.com/REFFIXX/luci-app-log/wiki"><strong>Wiki</strong></a> ·
@@ -36,9 +37,19 @@ uclient-fetch -qO- https://raw.githubusercontent.com/REFFIXX/luci-app-log/main/i
 
 Then open **Status → Firewall Log**. If the menu entry is missing, log out of LuCI and back in.
 
-The installer checks your router, verifies the packages against their SHA-256 checksums, and downloads the GeoIP databases. **Run the same command to upgrade.** Your settings are kept; hard-refresh the page afterwards (Ctrl+F5, or Cmd+Shift+R).
+The installer checks your router, verifies the packages against their SHA-256 checksums, and downloads the GeoIP databases.
 
 Want to inspect the files first, or build them yourself? See [Installation](https://github.com/REFFIXX/luci-app-log/wiki/Installation).
+
+## Upgrade
+
+Run the same command again on the router:
+
+```sh
+uclient-fetch -qO- https://raw.githubusercontent.com/REFFIXX/luci-app-log/main/install-online.sh | sh
+```
+
+Then hard-refresh the page (Ctrl+F5, or Cmd+Shift+R). Your settings, ports and history are kept, and no reboot is needed. See [what's new](CHANGELOG.md).
 
 ## What you get
 
